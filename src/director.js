@@ -101,7 +101,7 @@ export class Director {
       if (done && c?.next) this.cut(c.next());
       else if (done && this.chain?.length) this.cut(this.chain.shift());
       else if (done && this.close >= 3 && this.sim.phase === 'play' && !(this.q[0]?.prio >= 7)) this.cut(this.ambient()); // 连续特写后必回全景，交代局势
-      else if (this.q.length && (this.q[0].prio >= 7 || this.close || c.t > 2.6) && (done || (this.q[0].prio > c.prio && c.t > Math.min(1.1, c.dur * .5)))) { const s = this.q.shift().make(); if (s) this.cut(s); else if (done) this.cut(this.ambient()); }
+      else if (this.q.length && (done || ((this.q[0].prio >= 7 || this.close || c.t > 2.6) && this.q[0].prio > c.prio && c.t > Math.min(1.1, c.dur * .5)))) { const s = this.q.shift().make(); if (s) this.cut(s); else if (done) this.cut(this.ambient()); }
       else if (done) this.cut(this.ambient());
     }
     const s = this.shot; s.t += dt; const f = s.upd(s.t);

@@ -90,7 +90,7 @@ async function boot() {
   addEventListener('pointerdown', () => audio.start()); audio.start(); // OBS / LIVE Studio 允许直接播放
 
   // ---------- 主循环 ----------
-  let last = performance.now(), slowN = 0, fps = 60; const STEP = 1 / 60; let acc = 0, wT = 0;
+  let errN = 0, last = performance.now(), slowN = 0, fps = 60; const STEP = 1 / 60; let acc = 0, wT = 0;
   function frame(dt) {
     if (S.demo) mock.update(dt * dir.timeScale);
     if (S.auto) { S.lobbyT = sim.phase === 'lobby' ? S.lobbyT + dt : 0; if (S.lobbyT > 35 && sim.lions.size > 3) host('start'); }
@@ -112,8 +112,8 @@ async function boot() {
     renderer.info.reset(); post.render(scene, cam);
   }
   // 掉帧时自动降分辨率，直播推流时保流畅
-  function loop(now) { const dt = Math.min(.05, (now - last) / 1000); fps += (1000 / Math.max(1, now - last) - fps) * .04; last = now; frame(dt); if (fps < 42 && !document.hidden) { if (++slowN > 150 && scale > .55 && Q.get('fix') !== '1') { scale = Math.min(scale, 1) * .85; slowN = -120; resize(); } } else slowN = Math.max(0, slowN - 1); requestAnimationFrame(loop); }
+  function loop(now) { const dt = Math.min(.05, (now - last) / 1000); fps += (1000 / Math.max(1, now - last) - fps) * .04; last = now; try { frame(dt); } catch (e) { if (errN++ < 5) console.error('[frame]', e); } if (fps < 42 && !document.hidden) { if (++slowN > 150 && scale > .55 && Q.get('fix') !== '1') { scale = Math.min(scale, 1) * .85; slowN = -120; resize(); } } else slowN = Math.max(0, slowN - 1); requestAnimationFrame(loop); }
   window.__game = { THREE, sim, dir, cam, lions, tower, env, fx, hud, host, frame, renderer, scene, S, post, info: () => renderer.info.render };
   frame(0.016); document.getElementById('boot').classList.add('off'); if (Q.get('manual') !== '1') requestAnimationFrame(t => { last = t; loop(t); });
 }
-boot().catch(e => { console.error(e); document.querySelector('#boot span').textContent = '启动失败：需要支持 WebGL2 的浏览器（' + e.message + '）'; });
+boot().catch(e => { console.error(e); document.querySelector('#boot span').textContent = (document.createElement('canvas').getContext('webgl2') ? '启动失败：' : '启动失败，浏览器不支持 WebGL2：') + e.message; });
