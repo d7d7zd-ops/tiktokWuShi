@@ -1,7 +1,7 @@
-// 擂台：中央木塔托起朱漆顶台；正面一条折返双道栈道，赤青并肩往上挤，塔颈处分岔，经左右踏板桥汇入。
-// 所有构件按「组」登记，任意一组可整体崩塌（刚体散落）或复原：缩圈 = 通道 + 外圈台面，终局 = 败方半塔。
+// 擂台：中央木塔托起朱漆顶台。塔上没有路：正面是一面桩架，伸出一排排抓手木桩，狮子竖着往上爬。
+// 所有构件按「组」登记，任意一组可整体崩塌（刚体散落）或复原：缩圈 = 下半截桩架 + 外圈台面，终局 = 败方半塔。
 import * as THREE from 'three';
-import { TEAMS, TOPY, STAGE, SHRINK, BRIDGE, SPLIT, STAKES, rampPos } from '../config.js';
+import { TEAMS, TOPY, STAGE, SHRINK, STAKES, COLS, CLIMB_H, NECK, climbPos, colTeam, towerW, towerD } from '../config.js';
 import { V, between, mat, canvas, tex, mulberry, TAU, lerp, Builder } from '../util.js';
 
 export function woodTex() {
@@ -34,8 +34,8 @@ export class Tower {
   solid(key, obj) { this.g.add(obj); (this.parts[key] ||= []).push({ mesh: obj, base: [obj.matrix.clone()], deb: null }); return obj; }
 
   core(T) {
-    const R = mulberry(21 + T.id), s = T.side, poles = [], ropes = [], H = TOPY - .5, W = y => lerp(5.6, 3.6, y / H), D = y => lerp(4, 2.1, y / H), P = (a, y) => { const [x, z] = rim(a, W(y), D(y)); return V(Math.max(.12, x) * s, y, z); };
-    const pole = (a, b, r, t = 1) => poles.push([between(a, b, r), t * (.75 + R() * .4)]), N = 6, L = 6;
+    const R = mulberry(21 + T.id), s = T.side, poles = [], ropes = [], H = TOPY - .5, W = towerW, D = towerD, P = (a, y) => { const [x, z] = rim(a, W(y), D(y)); return V(Math.max(.12, x) * s, y, z); };
+    const pole = (a, b, r, t = 1) => poles.push([between(a, b, r), t * (.75 + R() * .4)]), N = 8, L = 9;
     for (let i = 0; i <= N; i++) { const a = lerp(-Math.PI / 2, Math.PI / 2, i / N); for (let k = 0; k < L; k++) { const y0 = k / L * H, y1 = (k + 1) / L * H; pole(P(a, y0), P(a, y1 + .12), .2 - k * .012); ropes.push([mat([P(a, y1).x, y1, P(a, y1).z], [Math.PI / 2, 0, 0], [1.35, 1.35, 1.6])]);
       if (i < N) { const b = lerp(-Math.PI / 2, Math.PI / 2, (i + 1) / N); pole(P(a, y1), P(b, y1), .12); (i + k) % 2 ? pole(P(a, y0), P(b, y1), .085, .85) : pole(P(b, y0), P(a, y1), .085, .85); if (R() < .3) pole(P(a, y0 + 1), P(a, y0 + 1.4).multiplyScalar(1.18).setY(y0 + 1.7), .07); } } }
     for (let k = 1; k < L; k++) for (const z of [-1, 0, 1]) pole(V(.1 * s, k / L * H, z * D(k / L * H) * .8), V(W(k / L * H) * s, k / L * H, z * D(k / L * H) * .6), .12, .6);
@@ -43,17 +43,17 @@ export class Tower {
     this.part('core' + T.id, this.poleG, this.wood, poles); this.part('core' + T.id, new THREE.TorusGeometry(.2, .045, 5, 10), this.rope, ropes, false);
   }
 
-  // 本营那一条车道：桩、桩帽、踏板、营色长毯、外侧矮栏。两营车道并排，合起来就是一条宽栈道
+  // 攀爬桩架（按左右半塔登记，方便败方半塔垮塌）：每条攀爬线两侧是立杆，中间一排排外伸的抓手短桩，桩头刷本队颜色
   ramp(T) {
-    const R = mulberry(31 + T.id), poles = [], caps = [], planks = [], cloth = [], key = 'ramp' + T.id, N = 170, up = V(0, 1, 0), at = (s, l = 0) => { const p = rampPos(T.id, s, l); return V(p.x, p.y, p.z); }, rail = new Builder();
-    let prev = null; for (let i = 0; i <= N; i++) {
-      const s = i / N, c = at(s); if (c.y < .12) continue; const e = at(s, -.68), f = at(s, s < SPLIT ? .7 : .6);
-      if (i % 4 === 0) { poles.push([between(V(e.x, -.2, e.z), e, .11), .7 + R() * .35]); if (s > SPLIT) poles.push([between(V(f.x, -.2, f.z), f, .1), .7 + R() * .3]); caps.push([mat([e.x, e.y + .42, e.z], [0, 0, 0], [.13, .16, .13]), i % 8 ? T.ui : '#f2b43c']); poles.push([between(e, e.clone().setY(e.y + .4), .07), 1]); }
-      if (prev) { const L = prev.c.distanceTo(c), Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(prev.c, c, up)), m = prev.c.clone().add(c).multiplyScalar(.5); planks.push([new THREE.Matrix4().compose(V(m.x, m.y - .09, m.z), Q, V(1.42, .1, L * .84)), .95 + R() * .4]); cloth.push([new THREE.Matrix4().compose(V(m.x, m.y - .03, m.z), Q, V(.86, .03, L * 1.04)), T.lead]); rail.add(this.box, between(V(prev.e.x, prev.e.y + .34, prev.e.z), V(e.x, e.y + .34, e.z), .035), { color: T.lead }); }
-      prev = { c, e };
+    const R = mulberry(31 + T.id), lo = [], hi = [], caps = [[], []], rope = [[], []], put = (s, m) => (s < NECK ? lo : hi).push(m), P = (c, s, o = 0) => { const p = climbPos(c, s, 0, o - .22); return V(p.x, Math.max(0, s) * CLIMB_H, p.z); };
+    for (let c = 0; c < COLS; c++) { if ((c < COLS / 2 ? 0 : 1) !== T.id) continue; const tm = TEAMS[colTeam(c)];
+      for (const e of [-.44, .44]) for (let k = 0; k < 6; k++) put((k + .5) / 6, [between(P(c + e, k / 6, .04).setY(k ? k / 6 * CLIMB_H : -.2), P(c + e, (k + 1) / 6 + .012, .04), .13 - k * .006), .75 + R() * .4]);
+      for (let k = 0; k < 15; k++) { const s = (k + .6) / 15, e = (k % 2 ? .2 : -.2) + (R() - .5) * .08, a = P(c + e, s, -.35), b = P(c + e * 1.1, s + .006, .34 + R() * .14), i = s < NECK ? 0 : 1; put(s, [between(a, b, .1), 1 + R() * .3]); caps[i].push([between(b, b.clone().add(b.clone().sub(a).setLength(.07)), .125), tm.ui]); }
+      for (let k = 0; k < 7; k++) { const s = (k + .4) / 7; put(s, [between(P(c - .5, s, .1), P(c + .5, s, .1), .075), .7 + R() * .4]); for (const e of [-.44, .44]) rope[s < NECK ? 0 : 1].push([mat([P(c + e, s, .04).x, P(c + e, s).y, P(c + e, s, .04).z], [Math.PI / 2, 0, 0], [.95, .95, 2.4]), tm.lead]); }
     }
-    this.part(key, this.poleG, this.wood, poles); this.part(key, this.disc, new THREE.MeshStandardMaterial({ roughness: .5 }), caps); this.part(key, this.box, this.wood, planks); this.part(key, this.box, new THREE.MeshStandardMaterial({ roughness: .85 }), cloth, false);
-    const rm = new THREE.Mesh(rail.build(), this.lac); rm.castShadow = true; this.solid(key, rm);
+    // 塔脚斜撑与两侧高杆：缩圈时轰然倒下
+    const s = T.side; for (let i = 0; i < 7; i++) { const x = s * (.6 + i * 1.05), z = 8.2 + (i % 2) * .5; if (i > 4) lo.push([between(V(x, -.2, 6.5 - i * .6), V(s * towerW(6) * .95, 6.5 + i * .3, .4), .15), .9]); lo.push([between(V(s * (7.2 + i * .22), -.2, 3.4 - i * 1.1), V(s * towerW(8) * .98, 7.5, 2 - i * .7), .13), .8 + R() * .3]); }
+    const capM = this.capM ||= new THREE.MeshStandardMaterial({ roughness: .45 }), tor = new THREE.TorusGeometry(.15, .05, 5, 10); for (const [i, key] of [[0, 'ramp'], [1, 'neck']]) { this.part(key + T.id, this.poleG, this.wood, i ? hi : lo); this.part(key + T.id, this.disc, capM, caps[i]); this.part(key + T.id, tor, capM, rope[i], false); }
   }
 
   // 半边台面：内台（缩圈后仍在）+ 外圈
@@ -71,9 +71,6 @@ export class Tower {
       const cl = new THREE.Mesh(B.build(), this.lac); G.add(cl); G.updateMatrix(); this.solid(key, G);
     };
     slab('inner' + T.id, STAGE.rx * SHRINK, STAGE.rz * SHRINK); slab('outer' + T.id, STAGE.rx, STAGE.rz, [STAGE.rx * SHRINK, STAGE.rz * SHRINK]);
-    // 踏板桥：原桥随通道塌落，缩圈后换成短跳板
-    const bridge = (key, x0, x1, hide) => { const pl = [], n = Math.round((x1 - x0) / .32); for (let i = 0; i < n; i++) pl.push([mat([s * (x0 + (i + .5) * .32), TOPY - .08, 0], [0, 0, 0], [.29, .12, BRIDGE.hw * 2]), i % 2 ? 1.25 : 1.05]); for (const z of [-.7, .7]) pl.push([mat([s * (x0 + x1) / 2, TOPY - .24, z], [0, 0, 0], [x1 - x0 + .5, .16, .14]), .8]); this.part(key, this.box, this.wood, pl).visible = !hide; };
-    bridge('bridge' + T.id, STAGE.rx - .1, STAGE.rx + BRIDGE.len + .4); bridge('board' + T.id, STAGE.rx * SHRINK - .1, STAGE.rx * SHRINK + 2.1, true);
   }
   fence(T) {
     const s = T.side, G = new THREE.Group(), iron = this.iron ||= new THREE.MeshStandardMaterial({ color: '#8fa3b8', metalness: .9, roughness: .3, emissive: '#2a6c9a', emissiveIntensity: .9 }), pts = []; for (let i = 0; i <= 7; i++) { const [x, z] = rim(lerp(-1.15, 1.15, i / 7), 1, 1); pts.push([x, z]); const p = new THREE.Mesh(new THREE.CylinderGeometry(.07, .1, 1.5, 8), iron); p.position.set(x * s, .75, z); const b = new THREE.Mesh(new THREE.SphereGeometry(.13, 10, 8), this.gold); b.position.set(x * s, 1.55, z); G.add(p, b); }
@@ -92,9 +89,9 @@ export class Tower {
   collapse(key, { x = 0, pow = 1 } = {}) {
     for (const P of this.parts[key] || []) { if (P.deb || !P.mesh.visible) continue; P.deb = P.base.map(b => { const p = V(), q = new THREE.Quaternion(), s = V(); (P.inst ? b : P.mesh.matrix).decompose(p, q, s); if (!P.inst) P.mesh.matrixAutoUpdate = true; return { p, q, s, d: Math.random() * .5 * (P.inst ? 1 : .2) + (P.inst ? Math.max(0, p.y) * .012 : 0), v: V((p.x * .25 + x * 2.5 + (Math.random() - .5) * 3) * pow, Math.random() * 3 * pow, (Math.random() * 2.5 + .6) * pow), w: V(Math.random() - .5, (Math.random() - .5) * .5, Math.random() - .5).multiplyScalar(P.inst ? 4 : 1.6), t: 0 }; }); P.t = 0; }
   }
-  reset() { for (const [k, ps] of Object.entries(this.parts)) for (const P of ps) { P.deb = null; P.mesh.visible = !k.startsWith('board'); if (P.inst) { P.base.forEach((b, i) => P.mesh.setMatrixAt(i, b)); P.mesh.instanceMatrix.needsUpdate = true; } else P.base[0].decompose(P.mesh.position, P.mesh.quaternion, P.mesh.scale); } this.plq.visible = true; }
-  finale() { for (const T of TEAMS) { this.collapse('ramp' + T.id); this.collapse('outer' + T.id, { x: T.side }); this.collapse('bridge' + T.id, { x: T.side }); for (const P of this.parts['board' + T.id]) P.mesh.visible = true; } }
-  loseHalf(team) { const x = TEAMS[team].side; for (const k of ['core', 'inner', 'outer', 'bridge', 'board', 'ramp']) this.collapse(k + team, { x, pow: 1.25 }); }
+  reset() { for (const ps of Object.values(this.parts)) for (const P of ps) { P.deb = null; P.mesh.visible = true; if (P.inst) { P.base.forEach((b, i) => P.mesh.setMatrixAt(i, b)); P.mesh.instanceMatrix.needsUpdate = true; } else P.base[0].decompose(P.mesh.position, P.mesh.quaternion, P.mesh.scale); } this.plq.visible = true; }
+  finale() { for (const T of TEAMS) { this.collapse('ramp' + T.id); this.collapse('outer' + T.id, { x: T.side }); } }
+  loseHalf(team) { const x = TEAMS[team].side; for (const k of ['core', 'inner', 'outer', 'neck', 'ramp']) this.collapse(k + team, { x, pow: 1.25 }); }
 
   update(dt, sim) {
     const M = new THREE.Matrix4(), e = new THREE.Euler(), dq = new THREE.Quaternion();

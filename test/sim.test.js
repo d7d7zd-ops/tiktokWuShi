@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../src/core/sim.js';
-import { TOPY, STAGE, SHRINK, rampPos } from '../src/config.js';
+import { TOPY, STAGE, SHRINK, COLS, NECK, CLIMB_H, climbPos, colTeam } from '../src/config.js';
 import { parseTeam, parseAction } from '../src/core/commands.js';
 
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -50,7 +50,7 @@ test('推挤：总推力大的一方把对面整排顶退', () => {
 });
 
 test('姿态：攒满触发 3 秒；冲 满 6 狮搭狮梯，先锋空降顶台', () => {
-  const { s, log, has } = arena(6); for (let i = 0; i < 7; i++) { const l = s.make({ id: 'c' + i, name: 'c', team: 0 }); s.toRamp(l, .3 - i * .04); }
+  const { s, log, has } = arena(6); for (let i = 0; i < 7; i++) { const l = s.make({ id: 'c' + i, name: 'c', team: 0 }); s.toClimb(l, 0); }
   s.teams[0].g.rush = 99.9; s.chat({ id: 'a' }, '冲'); assert.equal(s.teams[0].stance, 'rush'); assert.ok(has('ladder')); const v = log.find(e => e.type === 'ladder').lion; run(s, 2.6); assert.ok(v.y >= TOPY - .1, v.state); run(s, 1.5); assert.notEqual(s.teams[0].stance, 'rush');
 });
 
@@ -63,12 +63,12 @@ test('礼物克制链', () => {
 
 test('双王顶牛：5 秒总助力高者胜', () => {
   const { s, a, b, has } = arena(11); s.gift({ id: 'a' }, { coins: 520 }); run(s, 1.5); s.gift({ id: 'b' }, { coins: 520 }); run(s, 1.2); assert.ok(s.duel, '触发角力'); const t = s.time;
-  for (let i = 0; i < 20; i++) s.chat({ id: 'b' }, '攻'); run(s, 5.1); assert.ok(has('duelEnd')); assert.equal(s.carrier, b); assert.ok(['fall', 'down', 'ramp'].includes(a.state)); assert.ok(s.time - t < .5, '角力期间比赛计时暂停');
+  for (let i = 0; i < 20; i++) s.chat({ id: 'b' }, '攻'); run(s, 5.1); assert.ok(has('duelEnd')); assert.equal(s.carrier, b); assert.ok(['fall', 'down', 'climb'].includes(a.state)); assert.ok(s.time - t < .5, '角力期间比赛计时暂停');
 });
 
-test('最后 60 秒缩圈，出兵改走跳板', () => {
+test('最后 60 秒缩圈，下半截坍塌，改从塔颈起爬', () => {
   const { s, a, has } = arena(12); put(s, a, -1); s.grab(a); s.teams[0].hold = 5; s.time = 179.9; run(s, 1.95); assert.ok(s.teams[0].hold > 6.5 && has('ballDrop'), '震落但保留读秒'); run(s, .25); assert.ok(has('finalWarn') && has('collapse')); assert.equal(s.rx, STAGE.rx * SHRINK); assert.ok(SHRINK ** 2 > .58 && SHRINK ** 2 < .62);
-  s.toRamp(a, 0); assert.equal(a.state, 'fly'); run(s, 1); assert.ok(a.y >= TOPY - .1);
+  s.toClimb(a, 0); assert.equal(a.state, 'fly'); run(s, 1); assert.ok(a.state === 'climb' && a.s >= NECK, '直接抓住塔颈'); run(s, 7); assert.ok(has('vault'), '翻身上台');
 });
 
 test('连胜与屠狮悬赏', () => {
@@ -86,13 +86,18 @@ test('真人对机器人：两边人数相同，认真刷弹幕的一方应明�
   let w = [0, 0]; for (let k = 0; k < 10; k++) { const hs = k % 2, s = new Sim({ rng: rng(100 + k) }); for (let i = 0; i < 8; i++) s.join({ id: 'h' + i }, hs); s.start(); let t = 0, n = 0, c = 0; while (s.phase !== 'win' && n++ < 30 * 300) { s.update(1 / 30); if ((t -= 1 / 30) <= 0) { t = .45; s.chat({ id: 'h' + (c * 5 % 8) }, ['冲', '攻', '守'][c++ % 3]); } } w[s.winner === hs ? 0 : 1]++; } assert.ok(w[0] >= 7, w.join(':'));
 });
 
-test('栈道贴身战：并排、互撞，落败者滚落一层或坠地', () => {
-  const near = (s, a, b, sa) => { a.cd = b.cd = .1; s.toRamp(a, sa); s.toRamp(b, sa + .01); };
-  { const { s, a, b, has } = arena(20); near(s, a, b, .3); const p = rampPos(0, .4), q = rampPos(1, .4), gap = Math.hypot(p.x - q.x, p.z - q.z); assert.ok(gap > 1.2 && gap < 1.8, '两道紧邻'); run(s, 1.5); assert.ok(has('clash')); }
-  { const { s, a, b, log } = arena(21); s.setKind(b, 'heavy'); a.kind = 'cub'; near(s, a, b, .5); a.poise = 5; run(s, 1.5); assert.ok(log.some(e => e.type === 'ko' && e.b === a && e.climb), '幼狮坠地'); }
-  { const { s, a, b, has } = arena(22); s.setKind(a, 'lion'); s.setKind(b, 'heavy'); near(s, a, b, .55); a.poise = 5; const y = a.y; run(s, 1.2); assert.ok(has('tumble')); assert.ok(a.y < y - 1, '滚落一层'); run(s, 1); assert.equal(a.state, 'ramp'); }
+test('徒手攀爬：六条线赤青相间，竖直向上，爬到顶翻身上台', () => {
+  for (let c = 1; c < COLS; c++) assert.notEqual(colTeam(c), colTeam(c - 1)); const p = climbPos(2, .1), q = climbPos(2, .9); assert.ok(q.y - p.y > 10 && Math.hypot(q.x - p.x, q.z - p.z) < 3, '是爬升而不是绕行');
+  const { s, a, has } = arena(23); s.toClimb(a, 0); let up = 0; for (let i = 0; i < 60 * 14 && a.state === 'climb'; i++) { s.update(1 / 60); up = Math.max(up, a.f[1]); } assert.ok(has('vault')); assert.ok(up > .9, '身体朝上'); run(s, 1); assert.ok(a.y >= TOPY - .1);
 });
 
-test('栈道上赤青交错：两队相邻的比例明显高于随机', () => {
-  let alt = 0, n = 0; for (let k = 0; k < 6; k++) { const s = new Sim({ rng: rng(300 + k) }); s.addBots(24); s.start(); run(s, 4.1); for (let i = 0; i < 60 && s.final < 2 && s.phase === 'play'; i++) { run(s, 1); const q = s.list().filter(l => l.state === 'ramp' && l.s > 0 && l.s < .75).sort((a, b) => a.s - b.s); for (let j = 1; j < q.length; j++) { n++; alt += q[j].team !== q[j - 1].team; } } } assert.ok(alt / n > .54, (alt / n).toFixed(2));
+test('半空撕扯：相邻线互抓，落败者滑落一截或坠地', () => {
+  const near = (s, a, b, h) => { s.toClimb(a, h, false, 2); s.toClimb(b, h + .02, false, 3); a.cd = b.cd = .1; };
+  { const { s, a, b, has } = arena(20); near(s, a, b, .3); run(s, 1.5); assert.ok(has('clash')); }
+  { const { s, a, b, log } = arena(21); s.setKind(b, 'heavy'); a.kind = 'cub'; near(s, a, b, .5); a.poise = 5; run(s, 1.5); assert.ok(log.some(e => e.type === 'ko' && e.b === a && e.climb), '幼狮坠地'); }
+  { const { s, a, b, has } = arena(22); s.setKind(a, 'lion'); s.setKind(b, 'heavy'); near(s, a, b, .55); a.poise = 5; const y = a.y; run(s, 1); assert.ok(has('tumble')); assert.ok(a.y < y - 2, '滑落一截'); run(s, 1); assert.equal(a.state, 'climb'); }
+});
+
+test('木架上大半时间在交手，两队都用满各自的三条线', () => {
+  let eng = 0, n = 0; const cols = new Set(); for (let k = 0; k < 6; k++) { const s = new Sim({ rng: rng(300 + k) }); s.addBots(24); s.start(); run(s, 4.1); for (let i = 0; i < 60 && s.final < 2 && s.phase === 'play'; i++) { run(s, 1); for (const l of s.list()) if (l.state === 'climb' && l.s > .03) { assert.equal(colTeam(l.col), l.team); cols.add(l.col); n++; eng += !!l.foe; } } } assert.equal(cols.size, COLS); assert.ok(eng / n > .4, (eng / n).toFixed(2));
 });

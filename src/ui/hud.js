@@ -25,7 +25,7 @@ export class Hud {
   phase(p) {
     const $ = this.$; $.lobby.hidden = p !== 'lobby'; $.pk.hidden = p === 'lobby' || p === 'win'; $.gifts.hidden = p !== 'play'; $.win.hidden = p !== 'win'; $.feed.innerHTML = ''; $.tip.innerHTML = ''; $.cmd.hidden = p === 'win'; $.cmd.className = p; $.alarm.className = '';
     $.cmd.innerHTML = p === 'lobby' ? TEAMS.map((t, i) => `<div class="tb t${i}"><kbd>${i + 1}</kbd><span>入${t.camp}</span><small>${t.en} <b class="cn"></b></small></div>`).join('')
-      : [['冲', '攀速搭狮梯', 'GO'], ['攻', '撞翻踹下台', 'HIT'], ['守', '扎马拉上台', 'BLOCK'], ['赞', '擂鼓加速', 'LIKE']].map(([k, a, b]) => `<div><kbd>${k}</kbd><span>${a}</span><small>${b}</small></div>`).join('');
+      : [['冲', '攀速搭狮梯', 'GO'], ['攻', '扑咬踹下台', 'HIT'], ['守', '扎马拉上台', 'BLOCK'], ['赞', '擂鼓加速', 'LIKE']].map(([k, a, b]) => `<div><kbd>${k}</kbd><span>${a}</span><small>${b}</small></div>`).join('');
   }
   feed(html) { const f = this.$.feed, p = document.createElement('p'); p.innerHTML = html; f.append(p); while (f.children.length > 3) f.firstChild.remove(); setTimeout(() => p.remove(), 4200); }
   nm(l) { return `<b class="t${l.team}">${short(l.name, 9)}</b>`; }

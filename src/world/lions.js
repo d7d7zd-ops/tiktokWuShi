@@ -291,8 +291,10 @@ export class LionRenderer {
         case 'idle': { gait = .35; rate = 5; yaw = n(1.7) * .45; pitch = n(2.6) * .22; roll = n(1.3) * .3; mouth = .2 + .5 * Math.max(0, n(6)) * Math.max(0, n(.9)); const h = (l.seed * 7 + time * .16) % 1; if (h > .86) { rear = Math.sin((h - .86) / .14 * Math.PI) * .85; mouth = 1; } break; }
         case 'hop': rear = Math.sin(p * Math.PI) * .7; lift = Math.abs(Math.sin(p * TAU)) * .5; mouth = 1; break;
         case 'run': gait = 1; rate = 15; pitch = -.1; mouth = .5; break;
-        case 'ramp': if (l.foe) { gait = l.moving ? 1 : .6; rate = l.moving ? 13 : 9; mouth = l.sw > 0 ? 1 : .6; pitch = l.sw > .2 ? .4 : l.sw > 0 ? -.35 : n(8) * .14; roll = n(6) * .18; tuck = l.sw > .2 ? .4 : .08; rear = l.sw > 0 && l.sw <= .2 ? .45 : 0; break; }
-          gait = l.moving ? 1 : .3; rate = l.moving ? 15 : 6; pitch = -.1 + n(7) * .1; yaw = n(5) * .2; mouth = .35; lift = l.moving ? Math.abs(Math.sin(v.ph)) * .12 : 0; break;
+        case 'climb': if (l.s < 0) { gait = l.moving ? 1 : .3; rate = 14; mouth = .4; break; }      // 徒手攀架：四足交替蹬抓，仰头向上，撕扯时扭身扑咬
+          gait = l.moving ? 1 : .35; rate = l.moving ? 13 : 5; pitch = -.62 + n(7) * .14; yaw = n(3.1) * .3; roll = n(7) * .1; mouth = .3 + .3 * Math.max(0, n(2.3)); tuck = .12 + .12 * Math.max(0, n(7));
+          if (l.foe) { mouth = l.sw > 0 ? 1 : .65; pitch = l.sw > .2 ? -.2 : l.sw > 0 ? -.75 : -.5 + n(8) * .14; roll = n(6) * .2; yaw = Math.sign(l.cx - l.foe.cx) * (l.sw > .2 ? -.25 : .5); } break;
+        case 'tumble': gait = 1; rate = 26; mouth = 1; pitch = -.7; yaw = n(13) * .5; roll = n(9) * .4; tuck = .1; break;
         case 'stage': case 'carry': gait = clamp(.35 + spd / 2.5); rate = 7 + spd * 3; pitch = l.eng ? .3 + n(9) * .08 : n(3) * .12; yaw = l.eng ? n(7) * .22 : n(2) * .3; roll = l.eng ? n(5) * .16 : 0; mouth = l.eng ? .8 : .35; tuck = l.eng ? .12 : 0; if (l.state === 'carry') { rear = .25 + .12 * n(2.4); pitch = -.05; mouth = .3; } break;
         case 'brace': gait = .3; rate = 9; rear = .25 + .3 * Math.max(0, n(5)); mouth = .5 + .5 * n(8); break;
         case 'bash': if (p < .45) { tuck = .5; pitch = .45; } else { tuck = .2; pitch = -.4; mouth = 1; rear = .45 * (1 - p); } break;
@@ -301,7 +303,7 @@ export class LionRenderer {
         case 'ladder': rear = l.top ? .5 : 0; tuck = p < .45 ? .4 : l.top ? .1 : .3; mouth = l.top ? 1 : .4; break;
         case 'fly': case 'kick': tuck = Math.sin(clamp(p) * Math.PI) * .7; mouth = 1; pitch = -.25; rear = l.falling ? .5 : l.last ? -.25 : 0; break;
         case 'duel': gait = .8; rate = 13; pitch = .5 + n(14) * .08; yaw = n(9) * .16; roll = n(6) * .2; mouth = .7; tuck = .15; break;
-        case 'fall': case 'tumble': tuck = .5 + .3 * n(14); mouth = 1; yaw = n(11) * .5; spin = l.spin; break;
+        case 'fall': tuck = .5 + .3 * n(14); mouth = 1; yaw = n(11) * .5; spin = l.spin; break;
         case 'down': roll = n(5) * .4; pitch = .5; tuck = .9 * (1 - clamp((p - .6) / .4)); lift = -.35 * tuck; mouth = .7; break;
         case 'win': rear = .5 + .4 * n(3.2); mouth = .6 + .4 * n(9); pitch = .2; lift = l === sim.carrier ? 0 : Math.max(0, n(6)) * .4; break;
         case 'sad': pitch = .6; tuck = .35; lift = -.12; mouth = 0; break;
@@ -309,7 +311,7 @@ export class LionRenderer {
       if (l.drunk > 0) { roll += n(5) * .3; yaw += n(4) * .3; }
       const s = k(l.state === 'bash' || l.sw > 0 ? 26 : 12);
       v.gait += (gait - v.gait) * s; v.mouth += (mouth - v.mouth) * k(18); v.pitch += (pitch - v.pitch) * s; v.yaw += (yaw - v.yaw) * s; v.roll += (roll - v.roll) * s; v.rear += (rear - v.rear) * s; v.tuck += (tuck - v.tuck) * s; v.lift = lerp(v.lift || 0, lift, s);
-      v.ph += rate * dt; v.spin = l.state === 'fall' || l.state === 'tumble' ? p * TAU * Math.round(spin) : 0;
+      v.ph += rate * dt; v.spin = l.state === 'fall' ? p * TAU * Math.round(spin) : 0;
       v.scale += (sim.size(l) - v.scale) * k(5);
       const Q = v.q.clone(); const pos = v.pos.clone(); pos.y += v.lift;
       if (v.spin) { const ax = V(1, 0, 0); const sq = new THREE.Quaternion().setFromAxisAngle(ax, -v.spin); const c = V(0, 1, 0).applyQuaternion(Q); Q.multiply(sq); const c2 = V(0, 1, 0).applyQuaternion(Q); pos.add(c).sub(c2); }

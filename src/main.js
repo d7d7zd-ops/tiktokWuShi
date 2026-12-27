@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './ui/style.css';
-import { TEAMS, TOPY, rampPos } from './config.js';
+import { TEAMS, TOPY, climbPos } from './config.js';
 import { V, TAU, clamp } from './util.js';
 import { Sim } from './core/sim.js';
 import { LionRenderer } from './world/lions.js';
@@ -38,18 +38,20 @@ async function boot() {
     switch (e.type) {
       case 'phase':
         if (e.phase === 'lobby') { tower.reset(); fwT = 0; const S = sim.streak; tower.setPlaque(S.n >= 2 ? `${TEAMS[S.team].name}${'零一二三四五六七八九十'[Math.min(10, S.n)]}连霸` : '狮王夺魁', S.n, Math.max(0, S.team)); }
-        if (e.phase === 'play') { audio.gong(); audio.crackers(24); audio.cheer(1.4); for (const t of [0, 1]) for (let i = 0; i < 5; i++) { const p = rampPos(t, i * .02); fx.cracker(V(p.x, 1 + i, p.z), 1); } flash = .3; } break;
+        if (e.phase === 'play') { audio.gong(); audio.crackers(24); audio.cheer(1.4); for (let i = 0; i < 6; i++) { const p = climbPos(i, .05); fx.cracker(V(p.x, 1 + i % 3, p.z + 1), 1); } flash = .3; } break;
       case 'join': fx.dust(V(e.lion.x, .2, e.lion.z), 8); audio.whoosh(); break;
       case 'grow': case 'follow': fx.flash(at(e.lion), 5, '#fff0b0', .3); fx.sparks(at(e.lion), 16, 5, ui(e.lion.team)); break;
       case 'hit': { const p = at(e.b).lerp(at(e.a), .45); fx.flash(p, e.ko ? 5 : 2.4, '#ffd9a0', .14); fx.sparks(p, e.ko ? 30 : 8, e.ko ? 11 : 6); if (e.ko || Math.random() < .3) audio.hit(e.ko); if (e.ko) { fx.confetti(p, 12, 6, [ui(e.b.team), '#fff1da']); dir.shake = Math.max(dir.shake, .35); } if (e.carrier) fx.sparks(p, 14, 8, '#ffe08a'); break; }
       case 'clash': { const p = at(e.b).lerp(at(e.a), .5); fx.sparks(p, e.ko ? 26 : 7, e.ko ? 10 : 5, '#ffd9a0'); if (e.ko || Math.random() < .4) fx.flash(p, e.ko ? 4.5 : 1.8, '#ffd9a0', .13); if (e.ko || Math.random() < .22) audio.hit(e.ko); break; }
+      case 'catch': fx.dust(at(e.lion), 9, 3, 1.1); fx.sparks(at(e.lion), 8, 5, '#ffcf8a'); audio.hit(false); break;
+      case 'vault': fx.dust(at(e.lion), 6, 3, 1); audio.whoosh(); break;
       case 'tumble': fx.sparks(at(e.b), 16, 8, ui(e.b.team)); fx.dust(at(e.b), 6, 3, 1.2); audio.whoosh(); break;
       case 'throw': case 'kickHit': fx.flash(at(e.b), 7, '#ffe0a0', .22); fx.sparks(at(e.b), 44, 13); audio.hit(true); dir.shake = Math.max(dir.shake, .75); dir.stop = Math.max(dir.stop, .07); lines = .7; ca = .08; break;
       case 'hop': fx.dust(at(e.lion).add(V(0, -1, 0)), 5, 2, 1); audio.whoosh(); break;
       case 'kickOff': audio.whoosh(); audio.roar(); break;
       case 'ko': fx.sparks(at(e.b), 14, 8, ui(e.b.team)); audio.whoosh(); break;
       case 'land': fx.dust(V(e.lion.x, .2, e.lion.z), 16, 5, 2.2); audio.hit(false); break;
-      case 'landTop': fx.dust(at(e.lion).add(V(0, -1.1, 0)), 10, 3, 1.3); if (e.after !== 'bridge') dir.shake = Math.max(dir.shake, .3); break;
+      case 'landTop': fx.dust(at(e.lion).add(V(0, -1.1, 0)), 10, 3, 1.3); if (e.after !== 'vault') dir.shake = Math.max(dir.shake, .3); break;
       case 'hang': fx.dust(at(e.lion), 6, 2, 1); audio.rimshot?.(); break;
       case 'tug': fx.sparks(at(e.lion), 5, 4, e.up ? '#8fe8ff' : '#ff7a4a', .16); break;
       case 'rescue': fx.flash(at(e.lion), 5, '#8fe8ff', .3); fx.sparks(at(e.lion), 26, 8, '#9fe9ff'); audio.whoosh(); audio.cheer(.8); break;
@@ -69,7 +71,7 @@ async function boot() {
       case 'duel': flash = .8; lines = 1; ink = 1; ca = .12; audio.gong(); audio.roar(); audio.cheer(2); fx.sparks(STAGE_C, 120, 16); break;
       case 'duelEnd': ink = 1; lines = 1; flash = .5; ca = .14; fx.sparks(at(e.lose), 140, 18); audio.hit(true); audio.roar(); audio.cheer(2); break;
       case 'finalWarn': audio.gong(); audio.crackers(10); dir.shake = .8; break;
-      case 'collapse': tower.finale(); flash = .3; for (const t of [0, 1]) for (let i = 0; i < 12; i++) { const p = rampPos(t, i / 12); fx.dust(V(p.x, p.y, p.z), 9, 4, 3.4); } audio.hit(true); audio.crackers(20); break;
+      case 'collapse': tower.finale(); flash = .3; for (let i = 0; i < 24; i++) { const p = climbPos(i % 6, i / 24 * .62); fx.dust(V(p.x, p.y, p.z), 9, 4, 3.4); } audio.hit(true); audio.crackers(20); break;
       case 'gift': if (!['wine', 'kick'].includes(e.tier.id)) { audio.gong(undefined, .7); fx.sparks(at(e.lion), 30, 8); } break;
       case 'win': tower.loseHalf(1 - e.team); audio.gong(); audio.cheer(2); audio.roar(); audio.hit(true); flash = .5; fwT = 14; for (let i = 0; i < 26; i++) fx.dust(V(TEAMS[1 - e.team].side * (1 + Math.random() * 5), Math.random() * TOPY, (Math.random() - .3) * 5), 5, 4, 3.6); break;
     }
