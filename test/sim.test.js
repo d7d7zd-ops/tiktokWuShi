@@ -1,58 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../src/core/sim.js';
-import { TOP, tierY } from '../src/config.js';
+import { TOPY, STAGE, SHRINK } from '../src/config.js';
 import { parseTeam, parseAction } from '../src/core/commands.js';
 
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const play = (sim, max = 600, each) => { let t = 0; while (sim.phase !== 'win' && t < max) { sim.update(1 / 30); t += 1 / 30; each?.(t); } return t; };
+const run = (s, sec) => { for (let i = 0; i < sec * 60; i++) s.update(1 / 60); };
+// 空台：开赛后把机器人清掉，只留指定的狮子
+function arena(seed = 1, rules = {}) {
+  const s = new Sim({ rng: rng(seed), rules }); const a = s.join({ id: 'a', name: 'A' }, 0), b = s.join({ id: 'b', name: 'B' }, 1); s.start(); run(s, 4.1);
+  for (const l of s.list()) if (l.bot) s.lions.delete(l.id); s.teams.forEach(t => { t.g = { rush: 0, attack: 0, guard: 0 }; }); const log = []; s.on(e => log.push(e)); return { s, a, b, log, has: t => log.some(e => e.type === t) };
+}
+const put = (s, l, x, z = 0, st = 'stage') => { Object.assign(l, { x, z, y: TOPY, vx: 0, vz: 0, cd: 99 }); s.set(l, st, 1); };
 
-test('弹幕解析', () => {
-  assert.equal(parseTeam('1'), 0); assert.equal(parseTeam(' 青狮'), 3); assert.equal(parseTeam('加入'), -1);
-  assert.equal(parseTeam('hello'), null); assert.equal(parseAction('攻!!'), 'attack'); assert.equal(parseAction('GO'), 'jump');
-  assert.equal(parseAction('守住'), 'guard'); assert.equal(parseAction('主播好帅'), null);
+test('弹幕解析：只有 1 / 2 两营', () => {
+  assert.equal(parseTeam('1'), 0); assert.equal(parseTeam(' 青狮'), 1); assert.equal(parseTeam('2'), 1); assert.equal(parseTeam('加入'), -1); assert.equal(parseTeam('3'), null);
+  assert.equal(parseAction('攻!!'), 'attack'); assert.equal(parseAction('冲冲'), 'rush'); assert.equal(parseAction('守住'), 'guard'); assert.equal(parseAction('主播好帅'), null);
 });
 
-test('大厅等待，主播开始后才开打', () => {
-  const s = new Sim({ rng: rng(1) });
-  assert.equal(s.start(), false, '没人不能开始');
-  assert.equal(s.chat({ id: 'a', name: 'A' }, '1'), 'join');
-  assert.equal(s.chat({ id: 'x', name: 'X' }, '路过'), null);
-  for (let i = 0; i < 300; i++) s.update(1 / 30);
-  assert.equal(s.phase, 'lobby'); assert.equal(s.lions.get('a').y, 0);
-  assert.equal(s.chat({ id: 'a' }, '3'), 'switch'); assert.equal(s.lions.get('a').team, 2);
-  assert.ok(s.start()); for (let i = 0; i < 150; i++) s.update(1 / 30);
-  assert.equal(s.phase, 'play');
+test('大厅等待；机器人严格对称；开始时双方补平', () => {
+  const s = new Sim({ rng: rng(1) }); assert.equal(s.start(), false); s.addBots(8); assert.deepEqual(s.counts(), [4, 4]);
+  s.chat({ id: 'x' }, '1'); run(s, 5); assert.equal(s.phase, 'lobby'); assert.equal(s.chat({ id: 'x' }, '2'), 'switch'); assert.equal(s.lions.get('x').team, 1);
+  s.start(); assert.equal(s.players(0), s.players(1)); run(s, 4.5); assert.equal(s.phase, 'play');
 });
 
-test('整局不出现非法坐标，必有胜者，且重置回大厅', () => {
-  for (let seed = 1; seed <= 12; seed++) {
-    const s = new Sim({ rng: rng(seed) }); s.addBots(8 + seed * 4); s.start();
-    const T = play(s, 600, () => { for (const l of s.lions.values()) assert.ok(Number.isFinite(l.x + l.y + l.z + l.f[0] + l.f[1]) && l.y >= -.01 && l.y < tierY(TOP) + 6, `${l.state} ${l.y}`); });
-    assert.equal(s.phase, 'win'); assert.ok(T < 260);
-    s.reset(); assert.equal(s.phase, 'lobby'); assert.equal(s.lions.size, 0);
+test('整局无非法坐标、必有胜者、可连续开局', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const s = new Sim({ rng: rng(seed) }); s.addBots(10 + seed * 6);
+    for (let g = 0; g < 2; g++) { s.start(); let n = 0; while (s.phase !== 'win' && n++ < 30 * 300) { s.update(1 / 30); for (const l of s.lions.values()) assert.ok(Number.isFinite(l.x + l.y + l.z + l.f[0] + l.f[1]) && l.y >= -2 && l.y < TOPY + 20, l.state); } assert.equal(s.phase, 'win'); run(s, 3); s.reset(); assert.equal(s.phase, 'lobby'); s.addBots(8); }
   }
 });
 
-test('守克攻：防守方不掉血，攻击方受伤', () => {
-  const s = new Sim({ rng: rng(3), rules: { collapseEvery: 1e9 } });
-  const a = s.join({ id: 'a' }, 0), b = s.join({ id: 'b' }, 1); s.start(); for (let i = 0; i < 125; i++) s.update(1 / 30);
-  for (const [l, an] of [[a, 0], [b, .3]]) { Object.assign(l, { tier: 3, r: 8, a: an, y: tierY(3), wait: 9, route: null }); s.set(l, 'ledge', 1); l.wait = 9; }
-  a.cd = 0; b.cd = 99; b.guard = 3; assert.ok(s.tryAttack(a)); for (let i = 0; i < 20; i++) s.update(1 / 30);
-  assert.equal(b.hp, 100); assert.ok(a.hp < 100);
+test('四盏灯：满 10 秒锁死，断球只清未锁部分', () => {
+  const { s, a, b } = arena(); put(s, a, -1); s.grab(a); put(s, b, 4, 0); s.teams[0].hold = 9.99; run(s, .05);
+  assert.equal(s.teams[0].lamps, 1); s.teams[0].hold = 18.5; s.loseBall(b); assert.equal(s.teams[0].hold, 10); assert.equal(s.ball.state, 'loose');
+  put(s, a, -1); s.grab(a); s.teams[0].lamps = 3; s.teams[0].hold = 39.99; run(s, .05); assert.equal(s.phase, 'win'); assert.equal(s.winner, 0);
 });
 
-test('礼物档位与满员替换机器人', () => {
-  const s = new Sim({ rng: rng(4), rules: { maxLions: 6 } }); s.addBots(6);
-  assert.ok(s.join({ id: 'vip' }, 0)); assert.equal(s.lions.size, 6);
-  const u = { id: 'vip' };
-  assert.equal(s.gift(u, { coins: 1 }), 'wine'); assert.equal(s.gift(u, { coins: 30 }), 'cracker');
-  assert.equal(s.gift(u, { coins: 199 }), 'golden'); assert.equal(s.gift(u, { coins: 1000 }), 'king');
+test('扒台拔河：守 拉回，攻 踹落，无人管则坠塔', () => {
+  for (const [cmd, by, want] of [['守', 'a', 'rescue'], ['攻', 'b', 'ko'], [null, null, 'ko']]) {
+    const { s, a, has } = arena(3); s.setKind(a, 'lion'); put(s, a, -STAGE.rx - .3, 1.6); a.vx = -5; s.edge(a); assert.equal(a.state, 'hang');
+    run(s, .5); if (cmd) for (let i = 0; i < 9; i++) s.chat({ id: by }, cmd); run(s, cmd ? .3 : 3.4); assert.ok(has(want), `${cmd} → ${want}`);
+  }
+  const { s, b, has } = arena(4); b.kind = 'cub'; put(s, b, 5); s.edge(b); assert.ok(has('ko'), '幼狮直接坠塔');
 });
 
-test('攀爬中收到大礼：先跃上木台再面向观众怒吼', () => {
-  const s = new Sim({ rng: rng(9), rules: { collapseEvery: 1e9 } }); const a = s.join({ id: 'a' }, 0); s.start();
-  for (let i = 0; i < 3000 && a.state !== 'climb'; i++) s.update(1 / 60);
-  assert.equal(a.state, 'climb'); s.gift({ id: 'a' }, { coins: 199 }); assert.equal(a.state, 'roar'); assert.equal(a.tier, 1);
-  s.update(1 / 60); assert.ok(a.f[0] * Math.cos(a.a) + a.f[2] * Math.sin(a.a) > .99);
+test('推挤：总推力大的一方把对面整排顶退', () => {
+  const { s, a, b } = arena(5); s.setKind(a, 'heavy'); s.setKind(b, 'lion'); put(s, a, -.9); put(s, b, .9); s.ball.state = 'loose'; s.ball.t = -99; s.ball.x0 = s.ball.x1 = s.ball.z0 = s.ball.z1 = 0; const x = b.x; run(s, 1.5); assert.ok(b.x > x + .4, String(b.x));
+});
+
+test('姿态：攒满触发 3 秒；冲 满 6 狮搭狮梯，先锋空降顶台', () => {
+  const { s, log, has } = arena(6); for (let i = 0; i < 7; i++) { const l = s.make({ id: 'c' + i, name: 'c', team: 0 }); s.toRamp(l, .3 - i * .04); }
+  s.teams[0].g.rush = 99.9; s.chat({ id: 'a' }, '冲'); assert.equal(s.teams[0].stance, 'rush'); assert.ok(has('ladder')); const v = log.find(e => e.type === 'ladder').lion; run(s, 2.6); assert.ok(v.y >= TOPY - .1, v.state); run(s, 1.5); assert.notEqual(s.teams[0].stance, 'rush');
+});
+
+test('礼物克制链', () => {
+  { const { s, a, b, has } = arena(7); put(s, a, -1); s.grab(a); s.teams[0].hold = 8.5; assert.equal(s.gift({ id: 'b' }, { coins: 10 }), 'kick'); run(s, 3); assert.ok(has('kickHit') && has('ballDrop'), '飞踢断球'); assert.ok(s.teams[0].hold < 5); }
+  { const { s, a, has } = arena(8); s.setKind(a, 'lion'); put(s, a, -4.8, 1.6); s.edge(a); assert.equal(s.gift({ id: 'a' }, { coins: 99 }), 'chain'); assert.ok(has('rescue')); assert.ok(s.teams[0].fence > 5); run(s, 1); a.x = -4.4; a.z = 1.6; a.vx = -9; run(s, .5); assert.notEqual(a.state, 'hang', '护栏挡住'); }
+  { const { s, a, has } = arena(9); put(s, a, -1); s.gift({ id: 'a' }, { coins: 299 }); assert.equal(s.size(a), 1.5); s.gift({ id: 'b' }, { coins: 60 }); run(s, 3); assert.ok(a.golden > 0 && !['fall', 'hang'].includes(a.state), '金身免疫爆竹'); s.gift({ id: 'b' }, { coins: 520 }); run(s, 1.2); assert.ok(has('shatter'), '狮王碎金身'); assert.equal(s.carrier?.id, 'b'); }
+  { const { s, has } = arena(10); s.gift({ id: 'a' }, { coins: 10, count: 10 }); assert.ok(has('elite'), '10 瓶醒狮酒合成醉拳狮'); }
+});
+
+test('双王顶牛：5 秒总助力高者胜', () => {
+  const { s, a, b, has } = arena(11); s.gift({ id: 'a' }, { coins: 520 }); run(s, 1.5); s.gift({ id: 'b' }, { coins: 520 }); run(s, 1.2); assert.ok(s.duel, '触发角力'); const t = s.time;
+  for (let i = 0; i < 20; i++) s.chat({ id: 'b' }, '攻'); run(s, 5.1); assert.ok(has('duelEnd')); assert.equal(s.carrier, b); assert.ok(['fall', 'down', 'ramp'].includes(a.state)); assert.ok(s.time - t < .5, '角力期间比赛计时暂停');
+});
+
+test('最后 60 秒缩圈，出兵改走跳板', () => {
+  const { s, a, has } = arena(12); put(s, a, -1); s.grab(a); s.teams[0].hold = 5; s.time = 179.9; run(s, 1.95); assert.ok(s.teams[0].hold > 6.5 && has('ballDrop'), '震落但保留读秒'); run(s, .25); assert.ok(has('finalWarn') && has('collapse')); assert.equal(s.rx, STAGE.rx * SHRINK); assert.ok(SHRINK ** 2 > .58 && SHRINK ** 2 < .62);
+  s.toRamp(a, 0); assert.equal(a.state, 'fly'); run(s, 1); assert.ok(a.y >= TOPY - .1);
+});
+
+test('连胜与屠狮悬赏', () => {
+  const s = new Sim({ rng: rng(13) }), ends = []; s.on(e => e.type === 'win' && ends.push(e)); s.join({ id: 'a' }, 0);
+  for (const w of [0, 0, 1]) { s.start(); run(s, 4.1); if (s.round === 3) assert.ok(s.teams[1].drum >= 50, '劣势方开局怒气'); s.win(w); s.reset(); }
+  assert.equal(ends[1].streak, 2); assert.equal(ends[2].ended, 2); assert.equal(s.streak.n, 1);
+});
+
+test('角力中再送狮王只折算助力，不会重复触发或打断', () => {
+  const { s, log } = arena(14); s.gift({ id: 'a' }, { coins: 520 }); run(s, 1.5); s.gift({ id: 'b' }, { coins: 520 }); run(s, 1.2); assert.ok(s.duel);
+  s.gift({ id: 'a' }, { coins: 520 }); s.gift({ id: 'b' }, { coins: 10 }); run(s, 5.2); assert.equal(log.filter(e => e.type === 'duel').length, 1); assert.equal(log.find(e => e.type === 'duelEnd').win.id, 'a');
+});
+
+test('真人对机器人：两边人数相同，认真刷弹幕的一方应明显占优', () => {
+  let w = [0, 0]; for (let k = 0; k < 10; k++) { const hs = k % 2, s = new Sim({ rng: rng(100 + k) }); for (let i = 0; i < 8; i++) s.join({ id: 'h' + i }, hs); s.start(); let t = 0, n = 0, c = 0; while (s.phase !== 'win' && n++ < 30 * 300) { s.update(1 / 30); if ((t -= 1 / 30) <= 0) { t = .45; s.chat({ id: 'h' + (c * 5 % 8) }, ['冲', '攻', '守'][c++ % 3]); } } w[s.winner === hs ? 0 : 1]++; } assert.ok(w[0] >= 7, w.join(':'));
 });

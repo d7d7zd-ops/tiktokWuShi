@@ -37,7 +37,7 @@ export class Audio {
     const now = performance.now() / 1000, off = this.ctx ? this.ctx.currentTime - now : 0; if (this.next < now - .3) this.next = now;
     const P = PAT[mode] || PAT.lobby, sd = 60 / P.bpm / 4;
     while (this.next < now + .1) {
-      const bar = Math.floor(this.step / 16), i = this.step % 16, k = P.s[bar % P.s.length][i], c = P.c[bar % P.c.length][i], t = this.next + off, live = this.ctx?.state === 'running', V = mode === 'lobby' ? .55 : .8;
+      const bar = Math.floor(this.step / 16), i = this.step % 16, k = P.s[bar % P.s.length][i], c = P.c[bar % P.c.length][i], t = Math.max(this.ctx?.currentTime || 0, this.next + off), live = this.ctx?.state === 'running', V = mode === 'lobby' ? .55 : .8;
       if (k === 'K') { if (live) this.kick(t, V * (i % 4 ? .75 : 1)); this.pend.push([this.next, this.hand ^= 1]); } if (k === 'r' && live) this.rim(t, V * .7); if (c === 'c' && live) this.cym(t, V * .8); if (i === 0 && bar % 4 === 0 && mode !== 'count' && live) this.gong(t, .35);
       this.next += sd; this.step++;
     }

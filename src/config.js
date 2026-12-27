@@ -1,35 +1,59 @@
 // 全局玩法与场景尺寸。逻辑层与渲染层共用，改这里两边同时生效。
+// 坐标：镜头在 +Z 正前方；X 轴左负右正。赤营永远在左（x<0），青营永远在右（x>0）。
 export const TEAMS = [
-  { id: 0, glyph: '赤', name: '赤狮', en: 'RED',  ui: '#ff4a36', lead: '#c8201a' },
-  { id: 1, glyph: '金', name: '金狮', en: 'GOLD', ui: '#ffc02e', lead: '#e39a10' },
-  { id: 2, glyph: '玄', name: '玄狮', en: 'BLACK', ui: '#cfd6ea', lead: '#23242e' },
-  { id: 3, glyph: '青', name: '青狮', en: 'JADE', ui: '#2fe0b4', lead: '#0b8f78' },
+  { id: 0, side: -1, glyph: '赤', name: '赤狮', camp: '赤营', en: 'RED', ui: '#ff4a36', lead: '#c8201a', skin: 0 },
+  { id: 1, side: 1, glyph: '青', name: '青狮', camp: '青营', en: 'JADE', ui: '#2fe0b4', lead: '#0b8f78', skin: 3 },
 ];
 
-// 木塔：0 = 地面，1..TOP-1 = 环形木台，TOP = 塔顶圆台
-export const TOP = 9;
-export const TIER_H = 3.3;
-export const SECTORS = 12;
-export const tierY = t => t * TIER_H;
-export const tierR = t => 10.4 - (t / TOP) * 5.9;      // 木台中线半径 10.4 → 4.5
-export const ledgeW = 1.75;                            // 木台宽度
-export const BALL_Y = tierY(TOP) + 3.1;
+export const TOPY = 15;                                    // 顶台高度
+export const STAGE = { rx: 4.5, rz: 2.7 };                 // 顶台半宽 / 半深（圆角矩形）
+export const SHRINK = 0.775;                               // 缩圈后边长比例，面积约剩 60%
+export const BRIDGE = { len: 2.5, hw: .8 };                // 左右踏板桥
+export const LAMPS = 4;
+
+// 高桩通道：每侧四段折返，贴着塔身左 / 右半边盘旋而上，全程朝向镜头可见
+const DEG = Math.PI / 180, F0 = 14 * DEG, F1 = 90 * DEG, NF = 4;
+export function rampPos(team, s) {
+  const side = TEAMS[team].side, u = Math.min(.99999, Math.max(0, s)) * NF, k = Math.floor(u), p = u - k;
+  const phi = k % 2 ? F0 + (F1 - F0) * p : F1 - (F1 - F0) * p;
+  const r = 7.9 - k * .3 - (k % 2 ? .55 * Math.sin(p * Math.PI) : 0);
+  return { x: side * Math.sin(phi) * r, y: u / NF * TOPY, z: Math.cos(phi) * r, k, p };
+}
+export const RAMP_LEN = 44;
 
 export const RULES = {
   maxLions: 60,
-  holdToWin: 40,        // 全队累计护球秒数
-  roundTime: 240,       // 单局上限（秒），到时护球最多者胜
-  topCapacity: 9,
-  attackCd: 2.2,
-  guardTime: 3.2,
-  frenzyTime: 9,
+  holdToWin: 40,        // 四盏灯合计秒数；每盏 = holdToWin / 4
+  roundTime: 240,
+  finalTime: 60,        // 剩余多少秒触发缩圈
+  matchPointFinal: true, // 任一方点亮第 3 盏灯，立刻进入最后 60 秒
+  topCap: 4,            // 每方台上普通狮上限，其余在桥口排队
+  hangTime: 3.5,
+  stanceTime: 3,
+  drumTime: 5,
+  duelTime: 5,
   lateJoin: true,
-  collapseEvery: 32,
-  // 礼物档位按「钻石 × 数量」
+  // 按「单个礼物」的币值分档；连刷数量另计
   giftTiers: [
-    { id: 'wine',    min: 1,   name: '醒狮酒',   en: 'LION WINE',    desc: '回满血 · 疾跑' },
-    { id: 'cracker', min: 10,  name: '爆竹阵',   en: 'FIRECRACKERS', desc: '炸翻周围敌狮' },
-    { id: 'golden',  min: 99,  name: '金狮附体', en: 'GOLDEN LION',  desc: '变身 · 双倍伤害' },
-    { id: 'king',    min: 499, name: '狮王降临', en: 'LION KING',    desc: '巨狮直冲塔顶' },
+    { id: 'wine', min: 1, name: '醒狮酒', en: 'DRUNKEN LIONS', desc: '前排狂暴 + 2 铜狮' },
+    { id: 'kick', min: 10, name: '踏桩飞踢', en: 'FLYING KICK', desc: '绕桥直踹持球狮' },
+    { id: 'cracker', min: 52, name: '爆竹阵', en: 'FIRECRACKERS', desc: '3 秒连环炸台' },
+    { id: 'chain', min: 99, name: '铁索护台桩', en: 'IRON CHAIN', desc: '救回扒台 + 6 秒护栏' },
+    { id: 'golden', min: 299, name: '金狮附体', en: 'GOLDEN LION', desc: '10 秒霸体 · 读条加速' },
+    { id: 'king', min: 520, name: '狮王降临', en: 'LION KING', desc: '震碎金身 · 强夺绣球' },
   ],
+};
+// 见招拆招：对方出了 key，本方该用 value 来解
+export const COUNTER = { wine: 'cracker', kick: 'chain', cracker: 'chain', chain: 'golden', golden: 'king', king: 'king' };
+
+// 各类狮子：push 推力 / wt 重量 / poise 架势 / size 体型 / big 能扒台
+export const KINDS = {
+  cub:    { push: 1,   wt: 1,   poise: 60,  size: .84, big: false },
+  lion:   { push: 1.3, wt: 1.3, poise: 85,  size: 1,   big: true },
+  bronze: { push: .9,  wt: 1,   poise: 50,  size: .8,  big: false },
+  elite:  { push: 1.9, wt: 1.6, poise: 130, size: 1.08, big: true },
+  kicker: { push: 1.3, wt: 1.1, poise: 80,  size: .95, big: true },
+  heavy:  { push: 2.2, wt: 3,   poise: 200, size: 1.18, big: true },
+  golden: { push: 2.8, wt: 3,   poise: 260, size: 1.5, big: true },
+  king:   { push: 6,   wt: 7,   poise: 700, size: 2.05, big: true },
 };

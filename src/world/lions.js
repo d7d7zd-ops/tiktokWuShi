@@ -1,6 +1,7 @@
 // 南狮：全部狮子共用两份几何（近景精模 / 远景简模），GPU 实例化 + 顶点着色器骨骼。
 // 颜色不进顶点，而是「色槽」查调色板纹理，所以换队伍 / 金狮附体只需改一个实例属性。
 import * as THREE from 'three';
+import { TEAMS } from '../config.js';
 import { Builder, V, mat, canvas, tex, mulberry, TAU, lerp, clamp } from '../util.js';
 
 // 色槽
@@ -14,7 +15,10 @@ const PALETTES = [
   ['#ffab0a', '#d8191c', '#f6ecd0', '#ffd060', '#1a0f08', '#fff4e4', '#d9151c', '#5c0608', '#ffffff', '#e8f4ff', '#ffa20a', '#ffb31e', '#19110f', '#e01b50', '#fff6dc', '#ff7a12'],
   ['#15161d', '#f2f0ea', '#e6e8f0', '#ffd98a', '#050507', '#fff4e4', '#d9151c', '#6d0709', '#ffffff', '#e8f4ff', '#16171f', '#23242e', '#0c0c0f', '#ff2d2d', '#111218', '#8b93a8'],
   ['#05977c', '#ffe08a', '#e2f1e6', '#ffcf5c', '#06201b', '#fff4e4', '#e0261c', '#5c0608', '#ffffff', '#e8f4ff', '#048a74', '#06a085', '#101a18', '#ff5f8f', '#e6fff5', '#35e0b0'],
-  ['#ffb300', '#fff0b0', '#fff3c0', '#ffd24a', '#3a1c00', '#fff4e4', '#ff3a10', '#7a1004', '#ffffff', '#ffffff', '#ffb000', '#ffc02e', '#5a2c00', '#ff2a12', '#fff0b8', '#ffcc33'],
+  ['#ffb300', '#e8301a', '#fff3c0', '#ffd24a', '#3a1c00', '#fff4e4', '#ff3a10', '#7a1004', '#ffffff', '#ffffff', '#ffb000', '#ffc02e', '#5a2c00', '#ff2a12', '#fff0b8', '#ffcc33'],
+  ['#ffb300', '#1fae92', '#fff3c0', '#ffd24a', '#062a22', '#fff4e4', '#ff3a10', '#7a1004', '#ffffff', '#ffffff', '#ffb000', '#ffc02e', '#5a2c00', '#19d0a4', '#e8fff0', '#28d8ae'],
+  ['#a8562c', '#e8481f', '#ffb39a', '#e09a50', '#2a0e06', '#fff4e4', '#d9151c', '#5c0608', '#ffffff', '#e8f4ff', '#a04c26', '#b3261a', '#19110f', '#ff4a36', '#3a1a10', '#ff5a3a'],
+  ['#7c7a4a', '#1fb090', '#b4f0dc', '#c8b060', '#0c1a14', '#fff4e4', '#d9151c', '#5c0608', '#ffffff', '#e8f4ff', '#6f7a4c', '#0b8f78', '#101a18', '#2fe0b4', '#14302a', '#35e0b0'],
 ];
 const METAL = { [S.GOLD]: 0.85, [S.MIRROR]: 1 };
 const ROUGH = { [S.GOLD]: .28, [S.MIRROR]: .06, [S.EYE]: .08, [S.FUR]: .95, [S.FUR2]: .95, [S.BEARD]: .8, [S.LEG]: .95, [S.MAIN]: .38, [S.SEC]: .4, [S.BODY]: .55, [S.RED]: .35, [S.DARK]: .2, [S.POM]: .7, [S.MOUTH]: .5 };
@@ -23,8 +27,8 @@ function paletteTexture() {
   const W = 16, H = PALETTES.length * 2, d = new Float32Array(W * H * 4), c = new THREE.Color();
   PALETTES.forEach((pal, r) => pal.forEach((h, s) => {
     c.set(h); const o = (r * 2 * W + s) * 4; d.set([c.r, c.g, c.b, 1], o);
-    const gold = r === 4 && [S.MAIN, S.BODY, S.SEC].includes(s);
-    d.set([gold ? .75 : METAL[s] || 0, gold ? .3 : ROUGH[s] ?? .7, 0, 0], ((r * 2 + 1) * W + s) * 4);
+    const gold = r >= 4 && [S.MAIN, S.BODY, S.SEC].includes(s);
+    d.set([gold ? (r > 5 ? .6 : .75) : METAL[s] || 0, gold ? .3 : ROUGH[s] ?? .7, 0, 0], ((r * 2 + 1) * W + s) * 4);
   }));
   const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t;
 }
@@ -252,9 +256,9 @@ export function makeLionMaterials(uniforms) {
   return { m, depth };
 }
 
-const MAX_HI = 10, MAX = 72;
+const MAX_HI = 14, MAX = 80;
 export class LionRenderer {
-  constructor(scene, uniforms) {
+  constructor(scene, uniforms, maxHi = MAX_HI) { this.maxHi = maxHi;
     const { m, depth } = makeLionMaterials(uniforms);
     this.sets = [[true, MAX_HI], [false, MAX]].map(([hi, n]) => {
       const geo = buildLion(hi), at = {};
@@ -280,26 +284,29 @@ export class LionRenderer {
       const v = this.view(l), k = x => 1 - Math.exp(-dt * x), old = V().copy(v.pos);
       v.pos.set(l.x, l.y, l.z); const spd = dt > 0 ? old.distanceTo(v.pos) / dt : 0;
       f.set(...l.f); u.set(...l.u); r.crossVectors(u, f); if (r.lengthSq() < 1e-5) r.set(1, 0, 0); r.normalize(); u.crossVectors(f, r).normalize();
-      M.makeBasis(r, u, f); q.setFromRotationMatrix(M); v.q.slerp(q, v.fresh ? 1 : k(l.state === 'attack' ? 22 : 11)); v.fresh = false;
+      M.makeBasis(r, u, f); q.setFromRotationMatrix(M); v.q.slerp(q, v.fresh ? 1 : k(l.state === 'bash' ? 20 : 11)); v.fresh = false;
       let gait = 0, mouth = .12, pitch = 0, yaw = 0, roll = 0, rear = 0, tuck = 0, rate = 0, lift = 0, spin = 0;
       const p = l.t / l.T, n = (s, o = 0) => Math.sin(time * s + l.seed * 40 + o);
       switch (l.state) {
-        case 'idle': { gait = .35; rate = 5; yaw = n(1.7) * .55; pitch = n(2.6) * .22; roll = n(1.3) * .3; mouth = .2 + .5 * Math.max(0, n(6)) * Math.max(0, n(.9)); const h = (l.seed * 7 + time * .16) % 1; if (h > .86) { rear = Math.sin((h - .86) / .14 * Math.PI) * .85; mouth = 1; } break; }
+        case 'idle': { gait = .35; rate = 5; yaw = n(1.7) * .45; pitch = n(2.6) * .22; roll = n(1.3) * .3; mouth = .2 + .5 * Math.max(0, n(6)) * Math.max(0, n(.9)); const h = (l.seed * 7 + time * .16) % 1; if (h > .86) { rear = Math.sin((h - .86) / .14 * Math.PI) * .85; mouth = 1; } break; }
         case 'hop': rear = Math.sin(p * Math.PI) * .7; lift = Math.abs(Math.sin(p * TAU)) * .5; mouth = 1; break;
         case 'run': gait = 1; rate = 15; pitch = -.1; mouth = .5; break;
-        case 'ledge': case 'top': gait = clamp(spd / 2.5); rate = 5 + spd * 3.2; yaw = n(2) * .3; mouth = .25 + .3 * Math.max(0, n(5)); break;
-        case 'climb': gait = 1; rate = 13 + (l.haste > 0 ? 7 : 0); pitch = -.35 + n(7) * .12; yaw = n(6) * .2; tuck = .35; mouth = .3; break;
-        case 'leap': case 'grab': tuck = Math.sin(clamp(p) * Math.PI) * .8; mouth = 1; pitch = -.3; break;
-        case 'attack': if (p < .45) { tuck = .5 * p / .45; pitch = .35; rear = .3 * p / .45; } else { tuck = .5; pitch = -.3; mouth = 1; rear = .5 * (1 - p); } break;
-        case 'stagger': pitch = -.5 * Math.sin(p * Math.PI); roll = Math.sin(p * 20) * .3 * (1 - p); rear = .5 * Math.sin(p * Math.PI); mouth = .9; break;
-        case 'roar': rear = Math.sin(clamp(p * 1.15) * Math.PI) ** .5 * .95 || 0; mouth = 1; pitch = .35 + n(30) * .05; yaw = n(4) * .3; break;
+        case 'ramp': gait = l.moving ? 1 : .3; rate = l.moving ? 15 : 6; pitch = -.1 + n(7) * .1; yaw = n(5) * .2; mouth = .35; lift = l.moving ? Math.abs(Math.sin(v.ph)) * .12 : 0; break;
+        case 'stage': case 'carry': gait = clamp(.35 + spd / 2.5); rate = 7 + spd * 3; pitch = l.eng ? .3 + n(9) * .08 : n(3) * .12; yaw = l.eng ? n(7) * .22 : n(2) * .3; roll = l.eng ? n(5) * .16 : 0; mouth = l.eng ? .8 : .35; tuck = l.eng ? .12 : 0; if (l.state === 'carry') { rear = .25 + .12 * n(2.4); pitch = -.05; mouth = .3; } break;
+        case 'brace': gait = .3; rate = 9; rear = .25 + .3 * Math.max(0, n(5)); mouth = .5 + .5 * n(8); break;
+        case 'bash': if (p < .45) { tuck = .5; pitch = .45; } else { tuck = .2; pitch = -.4; mouth = 1; rear = .45 * (1 - p); } break;
+        case 'stagger': pitch = -.5 * Math.sin(p * Math.PI); roll = Math.sin(p * 20) * .3 * (1 - p); rear = .4 * Math.sin(p * Math.PI); mouth = .9; gait = .8; rate = -12; break;
+        case 'hang': gait = .9; rate = 17; tuck = .25; pitch = -.45 + n(9) * .2; yaw = n(11) * .35; roll = n(7) * .25; mouth = .9; break;
+        case 'ladder': rear = l.top ? .5 : 0; tuck = p < .45 ? .4 : l.top ? .1 : .3; mouth = l.top ? 1 : .4; break;
+        case 'fly': case 'kick': tuck = Math.sin(clamp(p) * Math.PI) * .7; mouth = 1; pitch = -.25; rear = l.falling ? .5 : l.last ? -.25 : 0; break;
+        case 'duel': gait = .8; rate = 13; pitch = .5 + n(14) * .08; yaw = n(9) * .16; roll = n(6) * .2; mouth = .7; tuck = .15; break;
         case 'fall': tuck = .5 + .3 * n(14); mouth = 1; yaw = n(11) * .5; spin = l.spin; break;
-        case 'down': rear = 0; roll = n(5) * .4; pitch = .5; tuck = .9 * (1 - clamp((p - .7) / .3)); lift = -.35 * tuck; mouth = .7; break;
-        case 'carry': rear = .55 + .2 * n(2.2); pitch = .2; yaw = n(1.6) * .4; mouth = l.roaring > 0 ? 1 : .45; gait = .3; rate = 6; break;
+        case 'down': roll = n(5) * .4; pitch = .5; tuck = .9 * (1 - clamp((p - .6) / .4)); lift = -.35 * tuck; mouth = .7; break;
         case 'win': rear = .5 + .4 * n(3.2); mouth = .6 + .4 * n(9); pitch = .2; lift = l === sim.carrier ? 0 : Math.max(0, n(6)) * .4; break;
         case 'sad': pitch = .6; tuck = .35; lift = -.12; mouth = 0; break;
       }
-      const s = k(l.state === 'attack' ? 26 : 12);
+      if (l.drunk > 0) { roll += n(5) * .3; yaw += n(4) * .3; }
+      const s = k(l.state === 'bash' ? 26 : 12);
       v.gait += (gait - v.gait) * s; v.mouth += (mouth - v.mouth) * k(18); v.pitch += (pitch - v.pitch) * s; v.yaw += (yaw - v.yaw) * s; v.roll += (roll - v.roll) * s; v.rear += (rear - v.rear) * s; v.tuck += (tuck - v.tuck) * s; v.lift = lerp(v.lift || 0, lift, s);
       v.ph += rate * dt; v.spin = l.state === 'fall' ? p * TAU * Math.round(spin) : 0;
       v.scale += (sim.size(l) - v.scale) * k(5);
@@ -307,13 +314,13 @@ export class LionRenderer {
       if (v.spin) { const ax = V(1, 0, 0); const sq = new THREE.Quaternion().setFromAxisAngle(ax, -v.spin); const c = V(0, 1, 0).applyQuaternion(Q); Q.multiply(sq); const c2 = V(0, 1, 0).applyQuaternion(Q); pos.add(c).sub(c2); }
       // 几何重心在 z≈-0.2，整体居中
       const sc = v.scale * 1.0; v.world = pos; v.quat = Q;
-      const glow = l.king > 0 ? 1 : l.golden > 0 ? .7 : sim.teams[l.team].frenzy > 0 ? .5 : l.guard > 0 ? .25 : l.haste > 0 ? .15 : 0;
-      items.push({ l, v, d: camPos.distanceTo(pos) / (v.scale), m: new THREE.Matrix4().compose(pos, Q, V(sc, sc, sc)), a: [v.ph, v.gait, v.mouth, v.pitch], b: [v.yaw, v.roll, v.rear, v.tuck], c: [l.golden > 0 ? 4 : l.team, l.flash, glow, l.seed] });
+      const glow = l.king > 0 ? .8 : l.golden > 0 ? .55 : l.drunk > 0 ? .4 : sim.teams[l.team].drumOn > 0 ? .3 : l.guard > 0 ? .25 : 0;
+      items.push({ l, v, d: camPos.distanceTo(pos) / v.scale - (pos.y > 13 ? 12 : 0), m: new THREE.Matrix4().compose(pos, Q, V(sc, sc, sc)), a: [v.ph, v.gait, v.mouth, v.pitch], b: [v.yaw, v.roll, v.rear, v.tuck], c: [l.golden > 0 || l.king > 0 ? 4 + l.team : l.kind === 'bronze' ? 6 + l.team : TEAMS[l.team].skin, l.flash, glow, l.seed] });
     }
     items.sort((a, b) => a.d - b.d);
     const cnt = [0, 0];
     items.forEach((it, i) => {
-      const s = i < MAX_HI && it.d < 34 ? 0 : 1, S0 = this.sets[s], j = cnt[s]; if (j >= S0.n) return; cnt[s]++;
+      const s = i < this.maxHi && it.d < 60 ? 0 : 1, S0 = this.sets[s], j = cnt[s]; if (j >= S0.n) return; cnt[s]++;
       S0.mesh.setMatrixAt(j, it.m); S0.at.iA.set(it.a, j * 4); S0.at.iB.set(it.b, j * 4); S0.at.iC.set(it.c, j * 4);
     });
     this.sets.forEach((s, i) => { s.mesh.count = cnt[i]; s.mesh.visible = cnt[i] > 0; s.mesh.instanceMatrix.needsUpdate = true; for (const k in s.at) s.at[k].needsUpdate = true; });
