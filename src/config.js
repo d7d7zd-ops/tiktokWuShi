@@ -11,15 +11,28 @@ export const SHRINK = 0.775;                               // 缩圈后边长比
 export const BRIDGE = { len: 2.5, hw: .8 };                // 左右踏板桥
 export const LAMPS = 4;
 
-// 高桩通道：每侧四段折返，贴着塔身左 / 右半边盘旋而上，全程朝向镜头可见
-const DEG = Math.PI / 180, F0 = 14 * DEG, F1 = 90 * DEG, NF = 4;
-export function rampPos(team, s) {
-  const side = TEAMS[team].side, u = Math.min(.99999, Math.max(0, s)) * NF, k = Math.floor(u), p = u - k;
-  const phi = k % 2 ? F0 + (F1 - F0) * p : F1 - (F1 - F0) * p;
-  const r = 7.9 - k * .3 - (k % 2 ? .55 * Math.sin(p * Math.PI) : 0);
-  return { x: side * Math.sin(phi) * r, y: u / NF * TOPY, z: Math.cos(phi) * r, k, p };
+// 高桩栈道：赤青共用一条正面折返的双道栈道（赤走左道、青走右道），一路并肩推挤；
+// 爬到塔颈才左右分岔，各自绕到本方踏板桥。s∈[0,1] 为进度，s<0 是塔前空地上的排队区。
+const SHARED = [[0, 0, 19], [0, 0, 16], [.7, .5, 13.2], [3, 1.3, 11.8], [5, 2, 11.5], [6.1, 2.6, 10.4], [5, 3.2, 9.4], [2.5, 4, 9.3], [-2.5, 5.6, 9.2], [-5, 6.4, 9.1], [-6.1, 6.9, 8.1], [-5, 7.4, 7.1], [-2.5, 8.2, 7], [2.5, 9.6, 6.9], [4.6, 10.2, 6.8], [5.5, 10.6, 6], [4.5, 11, 5.4], [2.2, 11.5, 5.3]];
+const FORK = [[.4, 12, 4.7], [1.6, 12.5, 4], [4, 13.4, 4.1], [6.2, 14.3, 3.4], [7.35, 14.9, 1.8], [7.25, 15, .7], [7, 15, 0]];
+export const LANE = .74;                                    // 车道中心到栈道中线的距离
+const PATHS = TEAMS.map(T => {
+  const c = [...SHARED, ...FORK.map(([x, y, z]) => [x * T.side, y, z])], P = [], n = c.length;
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < 24; j++) { const t = j / 24, g = k => c[Math.min(n - 1, Math.max(0, k))]; P.push([0, 1, 2].map(k => { const a = g(i - 1)[k], b = g(i)[k], d = g(i + 1)[k], e = g(i + 2)[k]; return .5 * (2 * b + (d - a) * t + (2 * a - 5 * b + 4 * d - e) * t * t + (3 * b - a - 3 * d + e) * t * t * t); })); }
+  P.push(c[n - 1]); const L = [0]; for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]));
+  return { P, L, len: L[L.length - 1], split: L[(SHARED.length - 1) * 24] };
+});
+export const RAMP_LEN = (PATHS[0].len + PATHS[1].len) / 2;
+export const SPLIT = Math.min(...PATHS.map(p => p.split / p.len));   // 分岔点：在此之前两营贴身
+const at = (Q, d) => { const { P, L } = Q; let a = 0, b = L.length - 1; while (b - a > 1) { const m = (a + b) >> 1; L[m] <= d ? a = m : b = m; } const t = (d - L[a]) / (L[b] - L[a] || 1); return [0, 1, 2].map(k => P[a][k] + (P[b][k] - P[a][k]) * t); };
+// lat：相对本道中心的横移，正值朝向对方车道。返回坐标与前进方向 t、朝对方的水平法向 n
+export function rampPos(team, s, lat = 0) {
+  const Q = PATHS[team], d = Math.min(1, s) * Q.len, c = at(Q, Math.max(0, d)), a = at(Q, Math.max(0, Math.min(Q.len - .5, d - .25))), b = at(Q, Math.min(Q.len, Math.max(.5, d + .25)));
+  if (d < 0) c[2] -= d; c[1] = Math.max(0, c[1]); const t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], h = Math.hypot(t[0], t[2]) || 1, sg = team ? 1 : -1, n = [t[2] / h * sg, 0, -t[0] / h * sg];
+  const w = Math.min(1, Math.max(0, 1 - (d - Q.split) / 3)), o = lat - LANE * w; return { x: c[0] + n[0] * o, y: c[1], z: c[2] + n[2] * o, t, n };
 }
-export const RAMP_LEN = 44;
+// 踏桩飞踢用的三根悬空梅花桩（右侧坐标，左侧取反）
+export const STAKES = [[9.2, 5.4, 7.4], [8.9, 10.2, 6.6], [8.6, 14.8, 4.6]];
 
 export const RULES = {
   maxLions: 60,

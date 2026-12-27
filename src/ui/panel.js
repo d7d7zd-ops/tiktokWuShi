@@ -2,7 +2,7 @@
 export function mountPanel(el, send, { open = true } = {}) {
   el.innerHTML = `<button class="tog" data-c="toggle">主播控制台（H）</button><div class="box">
   <div class="row"><button class="go" data-c="start">开始比赛</button><button data-c="finish">提前结算</button><button data-c="reset">回到大厅</button></div>
-  <div class="row"><button data-c="bots">加 8 个机器人（4 赤 4 青）</button><button data-c="clearBots">清除机器人</button><button data-c="demo" id="b-demo">模拟观众</button><button data-c="auto" id="b-auto">自动循环</button><button data-c="collapse">进入最后 60 秒</button></div>
+  <div class="row"><button data-c="bots">加 8 个机器人（4 赤 4 青）</button><button data-c="clearBots">清除机器人</button><button data-c="demo" id="b-demo">模拟观众</button><button data-c="auto" id="b-auto">自动循环</button><button data-c="cam">换机位</button><button data-c="collapse">进入最后 60 秒</button></div>
   <div class="row"><span>试礼物</span><select id="i-side" aria-label="送礼阵营"><option value="0">赤营</option><option value="1">青营</option></select><button data-c="gift" data-v="1">醒狮酒</button><button data-c="gift" data-v="10">踏桩飞踢</button><button data-c="gift" data-v="52">爆竹阵</button><button data-c="gift" data-v="99">铁索护台</button><button data-c="gift" data-v="299">金狮附体</button><button data-c="gift" data-v="520">狮王降临</button><button data-c="kings">双王对撞</button></div>
   <div class="row"><input id="i-chat" placeholder="自己发弹幕试玩：1 或 2 入营，冲 / 攻 / 守" aria-label="试玩弹幕" maxlength="40"><button data-c="chat">发送</button></div>
   <div class="row"><label>护球秒数 <input id="i-hold" type="number" min="10" max="300" value="40"></label><label>单局秒数 <input id="i-time" type="number" min="60" max="900" value="240"></label><label>音量 <input id="i-vol" type="range" min="0" max="1" step=".05" value=".8"></label></div>

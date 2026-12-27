@@ -1,6 +1,6 @@
 // 纯逻辑：不依赖 three / DOM，可在 node 里直接跑（见 test/）。
-// 赤（左）青（右）各走一条高桩通道 → 踏板桥 → 顶台相撞。台上是二维推挤，其余是一维通道与抛物线。
-import { TEAMS, KINDS, RULES, TOPY, STAGE, SHRINK, BRIDGE, LAMPS, RAMP_LEN, rampPos } from '../config.js';
+// 赤（左道）青（右道）在同一条双道栈道上贴身往上挤 → 塔颈分岔 → 踏板桥 → 顶台相撞。台上是二维推挤，其余是一维通道与抛物线。
+import { TEAMS, KINDS, RULES, TOPY, STAGE, SHRINK, BRIDGE, LAMPS, RAMP_LEN, SPLIT, STAKES, rampPos } from '../config.js';
 import { parseTeam, parseAction } from './commands.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -9,6 +9,8 @@ const ON = new Set(['stage', 'bash', 'stagger', 'carry', 'roar', 'brace']);     
 const FATIGUE = [.08, 14];
 const BOT_NAMES = ['铁匠阿福', '宝芝林阿苏', '佛山阿胜', '猪肉荣', '鬼脚七郎', '醉拳老六', '西关二少', '十三妹', '卖鱼强', '陈家沟大壮', '洪拳小虎', '咏春阿珍', '虎门老炮', '香山阿明', '珠江船王', '顺德厨神', '擂台阿彪', '飞天阿龙', '木桩阿桂', '梅花桩九叔', '南海十三', '白云小道', '龙门阿吉', '花城阿Ken', 'Iron Fist', 'Kung Fu Leo', 'Drunken Joe', 'Little Tiger', 'Master Wu', 'Shadow Kick'];
 const CATCH = .2, BIAS = 1.2;                        // 落后每盏灯的推力补偿 / 空球落点偏向断球方多少米
+const GAP = 2.1;                                     // 栈道上同队前后间距；对方正好插在中间
+const HOLD = SPLIT - .5 / RAMP_LEN;
 const GROW = 12;                                     // 互动累计多少次，幼狮长成大狮
 export const STANCES = ['rush', 'attack', 'guard'];
 
@@ -179,18 +181,20 @@ export class Sim {
 
   initLion(l, entering = false) {
     const side = TEAMS[l.team].side;
-    Object.assign(l, { state: 'idle', t: 0, T: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, cd: this.rand(.5, 1.5), boost: 0, drunk: 0, guard: 0, golden: 0, king: 0, pull: 0, flash: 0, lane: [-1.35, 0, 1.35][Math.floor(this.rand(3))], f: [0, 0, 1], u: [0, 1, 0], kos: 0, held: 0, saves: 0, help: 0, hits: 0, hitBy: null, botT: this.rand(1, 4), xp: l.summon ? 0 : l.bot && this.rand() < .3 ? GROW : 0, spin: 0, hops: null, after: null, tgt: null });
+    Object.assign(l, { state: 'idle', t: 0, T: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, s: 0, cd: this.rand(.5, 1.5), boost: 0, drunk: 0, guard: 0, golden: 0, king: 0, pull: 0, flash: 0, lane: [-1.35, 0, 1.35][Math.floor(this.rand(3))], f: [0, 0, 1], u: [0, 1, 0], kos: 0, held: 0, saves: 0, help: 0, hits: 0, hitBy: null, botT: this.rand(1, 4), xp: l.summon ? 0 : l.bot && this.rand() < .3 ? GROW : 0, spin: 0, lat: 0, latv: 0, sw: 0, foe: null, hops: null, after: null, tgt: null });
     if (!l.summon) l.kind = l.xp >= GROW ? 'lion' : 'cub'; l.poise = KINDS[l.kind].poise;
     if (l.summon) return;
     if (this.phase !== 'lobby') return this.toRamp(l, 0);
     if (l.slot === undefined) { const used = new Set(this.list().filter(o => o !== l && o.team === l.team).map(o => o.slot)); let s = 0; while (used.has(s)) s++; l.slot = s; }
-    const row = Math.floor(l.slot / 4), col = l.slot % 4; l.home = { x: side * (1.7 + col * 2.05 + (row % 2) * .9), z: 14.5 - row * 2.6 };
+    const row = Math.floor(l.slot / 5), col = l.slot % 5; l.home = { x: side * (1.7 + col * 2.05 + (row % 2) * .9), z: 23.5 - row * 2.3 };
     if (entering) { l.x = l.home.x + side * 9; l.z = l.home.z + 1; this.move(l, 'run', { x: l.home.x, y: 0, z: l.home.z }, 1.3); } else { l.x = l.home.x; l.z = l.home.z; }
     l.f = [-side * .35, 0, 1];
   }
   set(l, state, T, extra) { l.state = state; l.t = 0; l.T = T; if (extra) Object.assign(l, extra); }
   move(l, state, to, T, h = 0, extra) { this.set(l, state, T, extra); l.m = { x0: l.x, y0: l.y, z0: l.z, x1: to.x, y1: to.y, z1: to.z, h }; }
-  toRamp(l, s = 0) { Object.assign(l, { s, vx: 0, vz: 0, pull: 0, spin: 0, off: this.rand(-.3, .3) }); l.poise = this.K(l).poise; if (this.final >= 2) return this.toBoard(l); const p = rampPos(l.team, s); l.x = p.x; l.y = p.y; l.z = p.z; this.set(l, 'ramp', 1); }
+  toRamp(l, s = 0, keep = false) {
+    if (s <= 0) for (const o of this.lions.values()) if (o !== l && o.team === l.team && o.state === 'ramp') s = Math.min(s, o.s - GAP / RAMP_LEN);        // 塔前空地排队，不叠在一起
+    s = Math.max(-.16, s); Object.assign(l, { s, vx: 0, vz: 0, pull: 0, spin: 0, lat: 0, latv: 0, sw: 0, foe: null }); if (!keep) l.poise = this.K(l).poise; if (this.final >= 2) return this.toBoard(l); const p = rampPos(l.team, s); l.x = p.x; l.y = p.y; l.z = p.z; this.set(l, 'ramp', 1); }
   // 缩圈后的出兵点：从两侧直接跃上短跳板
   toBoard(l) { const side = TEAMS[l.team].side; l.x = side * (this.bx + 3.4); l.y = TOPY - 7; l.z = this.rand(-.4, .8); this.move(l, 'fly', { x: side * (this.bx - .3), y: TOPY, z: 0 }, .8, 3, { after: 'bridge' }); }
   // 从天而降到本方半台
@@ -199,12 +203,12 @@ export class Sim {
   tryLadder(T) {
     if (T.ladderCd > 0 || this.final >= 2) return false;
     const c = this.list().filter(l => l.team === T.id && l.state === 'ramp' && l.s < .62 && this.K(l).size <= 1 || l.team === T.id && l.state === 'ladder').slice(0, 6); if (c.length < 6) return false;
-    T.ladderCd = 9; const side = TEAMS[T.id].side, pos = [[-.95, 0], [.95, 0], [0, 0, 1], [-.5, 1.35], [.5, 1.35], [0, 2.7]];
-    c.sort((a, b) => a.s - b.s).forEach((l, i) => { const [dx, y, z = 0] = pos[i]; this.move(l, 'ladder', { x: side * 4.3 + dx, y, z: 10.2 + z }, 1.5, 1.6, { top: i === 5 }); });
+    T.ladderCd = 18; const side = TEAMS[T.id].side, pos = [[-.95, 0], [.95, 0], [0, 0, 1], [-.5, 1.35], [.5, 1.35], [0, 2.7]];
+    c.sort((a, b) => a.s - b.s).forEach((l, i) => { const [dx, y, z = 0] = pos[i]; this.move(l, 'ladder', { x: side * 9 + dx, y, z: 10.4 + z }, 1.5, 1.6, { top: i === 5 }); });
     this.emit('ladder', { team: T.id, lion: c[5] }); return true;
   }
   startKick(l, delay) {
-    const s = TEAMS[l.team].side; l.x = s * 9.2; l.y = 1.5; l.z = 7; l.hops = [[s * 8.5, 5.4, 6.4], [s * 7.5, 10.2, 6], [s * 6.1, 14.6, 5]]; l.wait = delay; this.set(l, 'kickwait', delay || .01);
+    const s = TEAMS[l.team].side; l.x = s * 10; l.y = 1.5; l.z = 8.4; l.hops = STAKES.map(([x, y, z]) => [s * x, y, z]); l.wait = delay; this.set(l, 'kickwait', delay || .01);
   }
   nextHop(l) {
     if (l.hops.length) { const [x, y, z] = l.hops.shift(); this.move(l, 'kick', { x, y, z }, .25, 1.2); this.emit('hop', { lion: l }); return; }
@@ -246,7 +250,33 @@ export class Sim {
     if (o === this.carrier) this.loseBall(by);
     const side = Math.sign(o.x) || TEAMS[o.team].side; if (by && by.team !== o.team) { const w = by.owner || by; w.kos++; this.teams[by.team].kos++; this.xp(w, 2); this.drum(by.team, 5); }
     o.golden = 0; o.king = 0; o.vx = o.vz = 0;
+    if (o.state === 'ramp') { this.move(o, 'fall', { x: o.x * 1.1 + this.rand(-1.5, 1.5), y: 0, z: this.rand(14.5, 17.5) }, .6 + o.y * .055, 1.6, { spin: 1 }); this.emit('ko', { a: by, b: o, climb: true }); return; }   // 从栈道正面翻落
     this.move(o, 'fall', { x: side * this.rand(9.2, 11.5) * (far ? 1.15 : 1), y: 0, z: this.rand(5, 10) }, 1.45, far ? 4 : 1.8, { spin: this.rand() < .5 ? 1 : 2 }); this.emit('ko', { a: by, b: o });
+  }
+
+  // ---------- 栈道贴身战：赤青并排往上挤，谁推力大谁走得快；被撞空架势的翻落一层或直接坠地 ----------
+  climbTick(dt) {
+    const R = [[], []]; for (const l of this.lions.values()) if (l.state === 'ramp') { l.foe = null; if (l.s < SPLIT && l.s > -.03) R[l.team].push(l); }
+    const reach = 1.9 / RAMP_LEN, all = [...R[0], ...R[1]].sort((a, b) => b.s - a.s);
+    // 交错站位：同队两只连着、身后又有对手时，后一只让出半个身位，让对手插进来贴身打
+    all.forEach((l, i) => { const f = all[i - 1], b = all.slice(i + 1, i + 4).find(o => o.team !== l.team); l.yield = !!(f && b && f.team === l.team && (f.s - l.s) * RAMP_LEN < 4.4 && (l.s - b.s) * RAMP_LEN < 6); });
+    for (const i of [0, 1]) for (const l of R[i]) { let d = reach; for (const o of R[1 - i]) { const q = Math.abs(o.s - l.s); if (q < d) { d = q; l.foe = o; } } }
+    for (const l of [...R[0], ...R[1]]) {
+      if (l.state !== 'ramp') continue; const o = l.foe;
+      if (l.sw > 0 && (l.sw -= dt) <= .2 && !l.struck) { l.struck = true; if (o && o.state === 'ramp') this.clash(l, o); }
+      else if (o && l.cd <= 0) { l.cd = this.rand(.9, 1.7) / (this.teams[l.team].stance === 'attack' ? 1.35 : 1); l.sw = .42; l.struck = false; }
+      const want = !o ? 0 : l.sw > .2 ? -.22 : l.sw > 0 ? .5 : .16; l.latv += ((want - l.lat) * 90 - l.latv * 13) * dt; l.lat = clamp(l.lat + l.latv * dt, -.62, .6);
+    }
+  }
+  clash(l, o) {
+    const T = this.teams[o.team], q = this.pushOf(l) / this.pushOf(o); let dmg = 12 * this.pushOf(l) ** .6; if (T.stance === 'guard') dmg *= .5; if (o.guard > 0) dmg *= .5; if (T.fence > 0) dmg *= .6;
+    o.poise -= dmg; o.flash = Math.max(o.flash, .4); o.hitBy = l; o.latv = -3.2 * Math.min(1.8, q ** .5); o.s = Math.max(-.02, o.s - .5 * Math.min(2, q) / Math.sqrt(this.K(o).wt) / RAMP_LEN); const ko = o.poise <= 0; this.emit('clash', { a: l, b: o, ko });
+    if (!ko) return; l.hits++; if (!this.K(o).big || !this.tumble(o, l)) this.ko(o, l);
+  }
+  // 大狮被掀翻：滚落到正下方那一层，保住半条路
+  tumble(o, by) {
+    let best = null; for (let s = o.s - 6 / RAMP_LEN; s > .06; s -= .01) { const p = rampPos(o.team, s), d = Math.abs(p.x - o.x); if (o.y - p.y > 1.5 && d < 1.2) { best = p; best.s = s; break; } } if (!best) return false;
+    const w = by.owner || by; w.kos++; this.teams[by.team].kos++; this.xp(w, 1); this.drum(by.team, 3); o.s = best.s; this.move(o, 'tumble', best, .75, .9, { spin: 1 }); this.emit('tumble', { a: by, b: o }); return true;
   }
 
   // ---------- 绣球：每满一盏锁死，掉球只清未锁的 ----------
@@ -275,11 +305,11 @@ export class Sim {
   update(dt) {
     this.t += dt;
     if (this.phase === 'count' && this.t >= 4) {
-      this.phase = 'play'; this.t = this.time = 0; let i = [0, 0]; for (const l of this.list()) this.toRamp(l, Math.max(0, .2 - (i[l.team]++) * .046));
+      this.phase = 'play'; this.t = this.time = 0; let i = [0, 0]; for (const l of this.list()) this.toRamp(l, .3 - ((i[l.team]++) * GAP + (1 - l.team) * GAP / 2) / RAMP_LEN);
       const S = this.streak; if (S.n >= 1) { this.teams[1 - S.team].drum = Math.min(90, S.n * 25); if (S.n >= 2) this.emit('bounty', { team: 1 - S.team, n: S.n }); }
       this.emit('phase', { phase: 'play' }); for (const l of this.list()) if (l.saved) { const s = l.saved; l.saved = null; for (const g of s.slice(0, 5)) this.gift(l, g); }
     }
-    if (this.phase === 'play') this.rulesTick(dt);
+    if (this.phase === 'play') this.rulesTick(dt); if (this.phase === 'play' && !this.duel && this.final < 2) this.climbTick(dt);
     for (const l of this.list()) this.step(l, dt);
     if (this.phase === 'play') this.stageTick(dt);
     for (const l of this.lions.values()) this.face(l);
@@ -312,7 +342,7 @@ export class Sim {
     this.final = 2; this.rx = STAGE.rx * SHRINK; this.rz = STAGE.rz * SHRINK; this.bx = this.rx + 1.9; this.emit('collapse');
     const c = this.carrier; if (c) { const T = this.teams[c.team], h = T.hold; this.loseBall(null); T.hold = h; this.ball.x1 = this.ball.z1 = 0; } // 塌台震落绣球，双方重抢；已读秒数保留
     for (const l of this.list()) {
-      if (['ramp', 'ladder', 'kickwait'].includes(l.state)) { l.hitBy = null; this.move(l, 'fall', { x: l.x * 1.25, y: 0, z: l.z + 2 }, .3 + Math.sqrt(l.y) * .25, .4, { spin: 1 }); }
+      if (['ramp', 'ladder', 'kickwait', 'tumble'].includes(l.state)) { l.hitBy = null; this.move(l, 'fall', { x: l.x * 1.25, y: 0, z: l.z + 2 }, .3 + Math.sqrt(l.y) * .25, .4, { spin: 1 }); }
       else if (ON.has(l.state)) { l.hitBy = null; if (!this.inside(l.x, l.z) && !this.onBridge(l.x, l.z)) this.edge(l); }
       else if (l.state === 'hang') this.ko(l, l.hitBy);
     }
@@ -328,12 +358,18 @@ export class Sim {
       case 'hop': if (p >= 1) this.set(l, 'idle', 1); break;
       case 'run': arc(p); if (p >= 1) this.set(l, 'idle', 1); break;
       case 'ramp': {
-        if (this.phase !== 'play' || this.duel) break; let v = 4.1 + l.seed * .5 + l.boost * .25; if (T.stance === 'rush') v *= 1.3; if (T.drumOn > 0) v *= 1.35; if (l.drunk > 0) v *= 1.3;
-        let next = l.s + v * dt / RAMP_LEN, cap = 1.0001; for (const o of this.lions.values()) if (o !== l && o.team === l.team && o.state === 'ramp' && o.s > l.s) cap = Math.min(cap, o.s - 2.0 / RAMP_LEN);
+        if (this.phase !== 'play' || this.duel) break; let v = 5.4 + l.seed * .5 + l.boost * .3; if (T.stance === 'rush') v *= 1.3; if (T.drumOn > 0) v *= 1.35; if (l.drunk > 0) v *= 1.3;
+        // 贴身时按推力分速度；几乎齐头时后一只再让半步，自然形成一赤一青的交错队形
+        const o1 = l.foe; if (o1) { const a = this.pushOf(l), b = this.pushOf(o1), d = (l.s - o1.s) * RAMP_LEN, lead = o1.yield !== l.yield ? o1.yield : d > 0 || d === 0 && l.seed > o1.seed; v *= .3 + .7 * a / (a + b); if (Math.abs(d) < GAP / 2) v *= lead ? 1.35 : .35; }
+        else if (l.s < SPLIT) { let ah = 9, bh = 9; for (const o of this.lions.values()) if (o.team !== l.team && o.state === 'ramp' && o.s < SPLIT) { const d = (o.s - l.s) * RAMP_LEN; if (d > 0) ah = Math.min(ah, d); else bh = Math.min(bh, -d); } if (ah < 9) v *= 1.45; else if (bh < 9) v *= .6; }   // 前面有对手就追，甩开了对手就回身等着打
+        let next = l.s + v * dt / RAMP_LEN, cap = 1.0001; for (const o of this.lions.values()) if (o !== l && o.team === l.team && o.state === 'ramp' && o.s > l.s) cap = Math.min(cap, o.s - GAP / RAMP_LEN);
+        if (l.yield) v *= .3;
+        if (l.s <= HOLD && next > HOLD && !l.summon && this.list().filter(o => o !== l && o.team === l.team && o.state === 'ramp' && o.s > HOLD).length >= 2) cap = Math.min(cap, HOLD - (1 - l.team) * GAP / 2 / RAMP_LEN);   // 岔道只留 2 只候补，其余在双道上继续缠斗
         if (next > cap) next = Math.max(l.s, cap);
-        if (next >= 1) { const n = this.stageOf(l.team).length, jam = this.list().some(o => o.team === l.team && ON.has(o.state) && Math.abs(o.x) > this.bx - 1.3); if (n < this.rules.topCap + (l.summon || l.golden > 0 ? 2 : 0) && !jam) { l.x = TEAMS[l.team].side * this.bx; l.y = TOPY; l.z = 0; this.set(l, 'stage', 1); break; } next = .9999; }
-        l.moving = next > l.s; l.s = next; const q = rampPos(l.team, l.s); l.x = q.x; l.y = q.y; l.z = q.z; break;
+        if (next >= 1) { const n = this.stageOf(l.team).length, jam = this.list().some(o => o.team === l.team && ON.has(o.state) && Math.abs(o.x) > this.bx - 1.3); if (n < this.rules.topCap + (l.summon || l.golden > 0 ? 2 : 0) && !jam) { l.x = TEAMS[l.team].side * this.bx; l.y = TOPY; l.z = 0; l.poise = Math.max(l.poise, this.K(l).poise * .7); this.set(l, 'stage', 1); break; } next = Math.max(l.s, .9999 - (1 - l.team) * GAP / 2 / RAMP_LEN); }
+        l.moving = next > l.s; l.s = next; const q = rampPos(l.team, l.s, l.lat); l.x = q.x; l.y = q.y; l.z = q.z; break;
       }
+      case 'tumble': arc(p); if (p >= 1) { const s = l.s; l.poise = this.K(l).poise * .7; this.toRamp(l, s, true); l.cd = 1; this.emit('landTop', { lion: l, after: 'bridge' }); } break;
       case 'ladder': if (p < .45) arc(p / .45); else { l.x = m.x1; l.y = m.y1; l.z = m.z1; } if (p >= 1) { if (l.top) { this.move(l, 'fly', { x: -TEAMS[l.team].side * .1, y: TOPY, z: .3 }, .95, 6, { after: 'stage', vanguard: true }); l.drunk = 4; this.emit('launch', { lion: l }); } else this.toRamp(l, clamp(l.s, .02, .4)); } break;
       case 'fly':
         if (l.falling) { l.x = lerp(m.x0, m.x1, p); l.y = lerp(m.y0, m.y1, p * p); } else arc(p);
@@ -399,12 +435,12 @@ export class Sim {
       case 'idle': case 'hop': case 'sad': case 'win': f = [-side * .35, 0, 1]; break;
       case 'roar': f = [-side * .6, 0, 1]; break;
       case 'duel': f = [-side, 0, .12]; break;
-      case 'ramp': { const a = rampPos(l.team, l.s), b = rampPos(l.team, Math.min(1, l.s + .012)); f = l.s > .985 ? [-side, 0, 0] : [b.x - a.x, (b.y - a.y) * .9, b.z - a.z]; break; }
+      case 'ramp': { if (l.s > .985) { f = [-side, 0, 0]; break; } const { t, n } = rampPos(l.team, l.s), h = Math.hypot(t[0], t[2]) || 1, k = l.foe ? (l.sw > 0 ? 1.1 : .55) : 0; f = [t[0] / h + n[0] * k, t[1] / h * .9, t[2] / h + n[2] * k]; break; }
       case 'stage': case 'bash': if (l.near && this.lions.has(l.near.id)) { const o = l.near; f = [o.x - l.x || -side, 0, (o.z - l.z) * .7 + .4]; if (Math.abs(f[0]) < .5) f[0] = -side * .5; } break;
       case 'hang': f = [-l.hx * .3, 1, .12]; u = [l.hx, .25, .35]; break;
       case 'ladder': f = [-side * .3, 0, 1]; break;
       case 'fly': case 'kick': case 'run': { const m = l.m; f = [m.x1 - m.x0, l.falling ? -1.2 : (m.y1 - m.y0) * .4, m.z1 - m.z0 + .3]; if (l.falling) f = [-side, -.2, .5]; break; }
-      case 'fall': case 'down': f = [-side, 0, .6]; break;
+      case 'fall': case 'tumble': case 'down': f = [-side, 0, .6]; break;
     }
     const n = Math.hypot(...f) || 1; l.f = f.map(v => v / n); l.u = u;
   }

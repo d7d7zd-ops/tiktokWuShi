@@ -42,6 +42,8 @@ async function boot() {
       case 'join': fx.dust(V(e.lion.x, .2, e.lion.z), 8); audio.whoosh(); break;
       case 'grow': case 'follow': fx.flash(at(e.lion), 5, '#fff0b0', .3); fx.sparks(at(e.lion), 16, 5, ui(e.lion.team)); break;
       case 'hit': { const p = at(e.b).lerp(at(e.a), .45); fx.flash(p, e.ko ? 5 : 2.4, '#ffd9a0', .14); fx.sparks(p, e.ko ? 30 : 8, e.ko ? 11 : 6); if (e.ko || Math.random() < .3) audio.hit(e.ko); if (e.ko) { fx.confetti(p, 12, 6, [ui(e.b.team), '#fff1da']); dir.shake = Math.max(dir.shake, .35); } if (e.carrier) fx.sparks(p, 14, 8, '#ffe08a'); break; }
+      case 'clash': { const p = at(e.b).lerp(at(e.a), .5); fx.sparks(p, e.ko ? 26 : 7, e.ko ? 10 : 5, '#ffd9a0'); if (e.ko || Math.random() < .4) fx.flash(p, e.ko ? 4.5 : 1.8, '#ffd9a0', .13); if (e.ko || Math.random() < .22) audio.hit(e.ko); break; }
+      case 'tumble': fx.sparks(at(e.b), 16, 8, ui(e.b.team)); fx.dust(at(e.b), 6, 3, 1.2); audio.whoosh(); break;
       case 'throw': case 'kickHit': fx.flash(at(e.b), 7, '#ffe0a0', .22); fx.sparks(at(e.b), 44, 13); audio.hit(true); dir.shake = Math.max(dir.shake, .75); dir.stop = Math.max(dir.stop, .07); lines = .7; ca = .08; break;
       case 'hop': fx.dust(at(e.lion).add(V(0, -1, 0)), 5, 2, 1); audio.whoosh(); break;
       case 'kickOff': audio.whoosh(); audio.roar(); break;
@@ -57,7 +59,7 @@ async function boot() {
       case 'lamp': fx.flash(STAGE_C, 18, ui(e.team), .5); fx.sparks(STAGE_C, 90, 15, ui(e.team)); fx.confetti(STAGE_C, 50, 10, [ui(e.team), '#ffc23d']); audio.gong(); audio.cheer(1.6); flash = .3; break;
       case 'stance': for (const l of sim.list()) if (l.team === e.team && l.y > TOPY - 3) fx.sparks(at(l), 8, 5, ui(e.team)); audio.roar(); break;
       case 'drum': audio.roar(); audio.cheer(1.2); break;
-      case 'ladder': audio.crackers(5); fx.dust(V(TEAMS[e.team].side * 4.3, .3, 10.2), 24, 4, 2); break;
+      case 'ladder': audio.crackers(5); fx.dust(V(TEAMS[e.team].side * 9, .3, 10.4), 24, 4, 2); break;
       case 'launch': fx.cracker(at(e.lion), 2); audio.whoosh(); lines = .5; break;
       case 'zone': audio.crackers(28); break;
       case 'boom': fx.cracker(V(e.x + (Math.random() - .5) * 2, TOPY + .6, e.z + (Math.random() - .5) * 1.6), 2); dir.shake = Math.max(dir.shake, .4); break;
@@ -93,6 +95,7 @@ async function boot() {
     const donor = t => { const me = sim.lions.get('me'); return me?.team === t ? me : sim.list().find(l => l.team === t && !l.summon) || sim.join({ id: 'test:' + t, name: TEAMS[t].camp + '大哥' }, t); };
     if (c === 'gift' && v) { const l = donor(v.team ? 1 : 0); if (l) sim.gift(l, { coins: +v.coins || 1 }); }
     if (c === 'kings' && sim.phase === 'play' && !sim.duel) for (const t of [0, 1]) { const l = donor(t); if (l) sim.gift(l, { coins: 520 }); }
+    if (c === 'cam') dir.skip();
     if (c === 'chat') sim.chat(ME, v);
     if (c === 'hold' && v >= 10) sim.rules.holdToWin = v; if (c === 'time' && v >= 60) sim.rules.roundTime = v; if (c === 'vol') audio.setVol(v);
     if (c === 'connect') { if (live.ok) live.send({ type: 'connect', username: v }); else panel.msg('没连上本地服务：先在电脑上运行 npm run live'); }
@@ -103,7 +106,8 @@ async function boot() {
   const push = () => { const s = { type: 'state', phase: sim.phase, n: sim.lions.size, demo: S.demo, auto: S.auto }; panel.state(s); live.send(s); };
   let first = true; const live = new Live('game', onLive, ok => { if (ok) panel.msg('本地服务已连接，填用户名即可接入直播间'); else if (first) { if (Q.get('demo') !== '0') S.demo = true; panel.msg('演示模式：画面里的观众与弹幕是模拟的'); } first = false; });
   setInterval(push, 700);
-  addEventListener('keydown', e => { if (/INPUT/.test(e.target.tagName)) return; if (e.code === 'Space' || e.code === 'Enter') { if (e.target.tagName === 'BUTTON') return; e.preventDefault(); host('start'); } if (e.key.toLowerCase() === 'h') { document.getElementById('panel').hidden = false; panel.toggle(); } if (e.key.toLowerCase() === 'r') host('reset'); });
+  addEventListener('keydown', e => { if (/INPUT/.test(e.target.tagName)) return; if (e.code === 'Space' || e.code === 'Enter') { if (e.target.tagName === 'BUTTON') return; e.preventDefault(); host('start'); } if (e.key.toLowerCase() === 'h') { document.getElementById('panel').hidden = false; panel.toggle(); } if (e.key.toLowerCase() === 'r') host('reset'); if (e.key.toLowerCase() === 'c') dir.skip(); });
+  { let on = null; cv.addEventListener('pointerdown', e => { on = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); }); cv.addEventListener('pointermove', e => { if (!on) return; const dx = (e.clientX - on[0]) / innerHeight, dy = (e.clientY - on[1]) / innerHeight; if (!dir.user.on && Math.hypot(dx, dy) < .012) return; on = [e.clientX, e.clientY]; dir.drag(dx, dy); }); for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => on = null); cv.addEventListener('wheel', e => { e.preventDefault(); dir.drag(0, 0, clamp(e.deltaY, -120, 120) * .0012); }, { passive: false }); cv.style.touchAction = 'none'; }
   addEventListener('pointerdown', () => audio.start()); audio.start(); // OBS / LIVE Studio 允许直接播放
 
   // ---------- 主循环 ----------

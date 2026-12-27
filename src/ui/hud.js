@@ -25,7 +25,7 @@ export class Hud {
   phase(p) {
     const $ = this.$; $.lobby.hidden = p !== 'lobby'; $.pk.hidden = p === 'lobby' || p === 'win'; $.gifts.hidden = p !== 'play'; $.win.hidden = p !== 'win'; $.feed.innerHTML = ''; $.tip.innerHTML = ''; $.cmd.hidden = p === 'win'; $.cmd.className = p; $.alarm.className = '';
     $.cmd.innerHTML = p === 'lobby' ? TEAMS.map((t, i) => `<div class="tb t${i}"><kbd>${i + 1}</kbd><span>入${t.camp}</span><small>${t.en} <b class="cn"></b></small></div>`).join('')
-      : [['冲', '攀速搭狮梯', 'GO'], ['攻', '猛推踹下台', 'HIT'], ['守', '扎马拉上台', 'BLOCK'], ['赞', '擂鼓加速', 'LIKE']].map(([k, a, b]) => `<div><kbd>${k}</kbd><span>${a}</span><small>${b}</small></div>`).join('');
+      : [['冲', '攀速搭狮梯', 'GO'], ['攻', '撞翻踹下台', 'HIT'], ['守', '扎马拉上台', 'BLOCK'], ['赞', '擂鼓加速', 'LIKE']].map(([k, a, b]) => `<div><kbd>${k}</kbd><span>${a}</span><small>${b}</small></div>`).join('');
   }
   feed(html) { const f = this.$.feed, p = document.createElement('p'); p.innerHTML = html; f.append(p); while (f.children.length > 3) f.firstChild.remove(); setTimeout(() => p.remove(), 4200); }
   nm(l) { return `<b class="t${l.team}">${short(l.name, 9)}</b>`; }
@@ -35,6 +35,7 @@ export class Hud {
       case 'join': if (!e.lion.bot) this.feed(`${this.nm(e.lion)} 加入${TEAMS[e.lion.team].camp}`); break;
       case 'grow': if (!e.lion.bot) this.feed(`${this.nm(e.lion)} 长成大狮`); break;
       case 'ko': if (e.a && e.a.team !== e.b.team && !(e.a.bot && e.b.bot)) this.feed(`${this.nm(e.a)} 击落 ${this.nm(e.b)}`); break;
+      case 'tumble': if (!(e.a.bot && e.b.bot)) this.feed(`${this.nm(e.a)} 掀翻 ${this.nm(e.b)}`); break;
       case 'throw': this.feed(`${this.nm(e.a)} 反摔 ${this.nm(e.b)}`); break;
       case 'shatter': this.feed(`${this.nm(e.by)} 震碎金身`); break;
       case 'say': this.says.set(e.lion.id, [e.text, performance.now() + 2200]); break;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../src/core/sim.js';
-import { TOPY, STAGE, SHRINK } from '../src/config.js';
+import { TOPY, STAGE, SHRINK, rampPos } from '../src/config.js';
 import { parseTeam, parseAction } from '../src/core/commands.js';
 
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -84,4 +84,15 @@ test('角力中再送狮王只折算助力，不会重复触发或打断', () =>
 
 test('真人对机器人：两边人数相同，认真刷弹幕的一方应明显占优', () => {
   let w = [0, 0]; for (let k = 0; k < 10; k++) { const hs = k % 2, s = new Sim({ rng: rng(100 + k) }); for (let i = 0; i < 8; i++) s.join({ id: 'h' + i }, hs); s.start(); let t = 0, n = 0, c = 0; while (s.phase !== 'win' && n++ < 30 * 300) { s.update(1 / 30); if ((t -= 1 / 30) <= 0) { t = .45; s.chat({ id: 'h' + (c * 5 % 8) }, ['冲', '攻', '守'][c++ % 3]); } } w[s.winner === hs ? 0 : 1]++; } assert.ok(w[0] >= 7, w.join(':'));
+});
+
+test('栈道贴身战：并排、互撞，落败者滚落一层或坠地', () => {
+  const near = (s, a, b, sa) => { a.cd = b.cd = .1; s.toRamp(a, sa); s.toRamp(b, sa + .01); };
+  { const { s, a, b, has } = arena(20); near(s, a, b, .3); const p = rampPos(0, .4), q = rampPos(1, .4), gap = Math.hypot(p.x - q.x, p.z - q.z); assert.ok(gap > 1.2 && gap < 1.8, '两道紧邻'); run(s, 1.5); assert.ok(has('clash')); }
+  { const { s, a, b, log } = arena(21); s.setKind(b, 'heavy'); a.kind = 'cub'; near(s, a, b, .5); a.poise = 5; run(s, 1.5); assert.ok(log.some(e => e.type === 'ko' && e.b === a && e.climb), '幼狮坠地'); }
+  { const { s, a, b, has } = arena(22); s.setKind(a, 'lion'); s.setKind(b, 'heavy'); near(s, a, b, .55); a.poise = 5; const y = a.y; run(s, 1.2); assert.ok(has('tumble')); assert.ok(a.y < y - 1, '滚落一层'); run(s, 1); assert.equal(a.state, 'ramp'); }
+});
+
+test('栈道上赤青交错：两队相邻的比例明显高于随机', () => {
+  let alt = 0, n = 0; for (let k = 0; k < 6; k++) { const s = new Sim({ rng: rng(300 + k) }); s.addBots(24); s.start(); run(s, 4.1); for (let i = 0; i < 60 && s.final < 2 && s.phase === 'play'; i++) { run(s, 1); const q = s.list().filter(l => l.state === 'ramp' && l.s > 0 && l.s < .75).sort((a, b) => a.s - b.s); for (let j = 1; j < q.length; j++) { n++; alt += q[j].team !== q[j - 1].team; } } } assert.ok(alt / n > .54, (alt / n).toFixed(2));
 });
